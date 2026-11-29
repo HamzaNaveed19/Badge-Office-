@@ -19,7 +19,8 @@ interface Home {
 const PHASE_PLAIN: Record<string, string> = {
   running: 'Interrupted',
   awaiting_review: 'Interrupted',
-  awaiting_signature: 'Waiting for a signature',
+  // A stored run that was waiting for a signature cannot be picked up again: the page that drove it is gone.
+  awaiting_signature: 'Left before signing',
   done: 'Finished',
   stopped: 'Stopped',
   failed: 'Did not finish',

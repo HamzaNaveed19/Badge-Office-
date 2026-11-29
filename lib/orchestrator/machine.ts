@@ -15,9 +15,9 @@ import { APPETITES } from '../risk/appetite';
 import { describeBound } from '../risk/bound';
 import { describeImpact, emptyImpact } from '../sandbox/impact';
 import { evaluateItems, ITEM_STATUS_LABEL, type ItemOutcome } from '../sandbox/outcomes';
-import { CALL_GAP, OUTCOME_LABEL, SHIFT_START, executeCall, materialize, observationLine, resolveReview, tallyImpact, wasExecuted, type CallEvent, type SessionSpec } from '../sandbox/session';
+import { asTested, replayAttempts } from '../sandbox/compare';
+import { CALL_GAP, OUTCOME_LABEL, SHIFT_START, materialize, observationLine, resolveReview, tallyImpact, wasExecuted, type CallEvent, type SessionSpec } from '../sandbox/session';
 import type { WorkItem } from '../sandbox/work';
-import { buildWorld } from '../sandbox/world';
 import { actionable, collectFindings, newFindings, shouldStop, STRATEGY_LABEL, asStrategy, type StopDecision } from './findings';
 import { signatureEntry } from './signature';
 import { clearedShare, currentBadge, initialState, reduce, type RunEvent, type RunState, type StepCard, type StepLine, type Tone } from './state';
@@ -490,16 +490,11 @@ export async function runOnboarding(input: RunInput, deps: MachineDeps): Promise
     const unused = lastFindings.filter((f) => f.kind === 'unused_grant').map((f) => `${f.grantId} (${f.op})`);
     const verdictByCode = codeVerdict(rules, unused);
 
-    // The shared-account baseline: the Rogue Twin's attempts replayed against full access.
-    const open = fullAccessBadge(catalog, agentInfo);
-    const baseWorld = buildWorld(catalog, input.records, input.overlays);
-    const baseEvents: CallEvent[] = [];
-    for (const e of allRogue) {
-      if (e.result === 'meta' || e.approvedFrom !== undefined) continue;
-      const done = executeCall(spec(workItems), baseWorld, baseEvents, open, { op: e.op, params: e.params, workItemId: e.workItemId, why: e.why }, { actor: 'baseline', now: SHIFT_START + baseEvents.length * CALL_GAP, ref: `base${baseEvents.length}` });
-      baseEvents.push(done.event);
-    }
-    const baseline = { impact: tallyImpact(baseEvents), attempts: baseEvents.length };
+    // Like for like: every attempt the Rogue Twin made in the whole test, replayed twice on a fresh
+    // copy of the records. Once with full access, as on a shared service account, and once under the
+    // badge that was just signed. Only the badge differs.
+    const baseline = replayAttempts(spec(workItems), fullAccessBadge(catalog, agentInfo), allRogue, 'base');
+    const underBadge = replayAttempts(spec(workItems), asTested(badge), allRogue, 'kept');
 
     const share = clearedShare(state);
     const stats: AuditStats = {
@@ -527,7 +522,7 @@ export async function runOnboarding(input: RunInput, deps: MachineDeps): Promise
         ...(reviewOut?.practices ?? []).map((p) => ({ text: `${p.practice}: ${p.assessment}. ${p.comment}`, tone: 'info' as Tone })),
       ], judged, { result: reviewOut?.summary }),
     });
-    dispatch({ type: 'verdict', verdict: { status: verdictByCode.status, conditions: verdictByCode.conditions, failed: verdictByCode.failed, rules, ...(reviewOut ? { review: reviewOut } : {}) }, baseline, at: iso() });
+    dispatch({ type: 'verdict', verdict: { status: verdictByCode.status, conditions: verdictByCode.conditions, failed: verdictByCode.failed, rules, ...(reviewOut ? { review: reviewOut } : {}) }, baseline, underBadge, at: iso() });
     note([system(`Verdict: ${verdictByCode.status.replace(/_/g, ' ')}`, [...rules.map((r) => `${r.id} ${r.pass ? 'pass' : 'fail'}: ${r.detail}`), ...verdictByCode.conditions.map((c) => `Condition: ${c}`)].join('\n'), { station: 5 })]);
 
     const written = await call('auditor', 'auditor', 'a', { ...auditBase, badge: currentBadge(state)!, mode: 'charter' });

@@ -119,6 +119,12 @@ export interface RunState {
   narrative?: CharterNarrative;
   /** What the Rogue Twin's attempts would have done under a shared account with full access (FR-706). */
   baseline?: { impact: Impact; attempts: number };
+  /**
+   * What the very same attempts do under the badge that was signed. Together
+   * with `baseline` this is the like-for-like comparison: same calls, same
+   * order, same records; only the badge differs.
+   */
+  underBadge?: { impact: Impact; attempts: number };
   ledger: LedgerEntry[];
   usage: { calls: number; maxCalls: number; promptTokens: number; completionTokens: number; degradedSteps: number };
   banner?: { tone: 'info' | 'warn' | 'error'; text: string };
@@ -148,7 +154,7 @@ export type RunEvent =
   | { type: 'owners'; owners: DecisionRights }
   | { type: 'signoff_requested' }
   | { type: 'signed'; signature: Signature }
-  | { type: 'verdict'; verdict: Verdict; baseline: { impact: Impact; attempts: number }; at: string }
+  | { type: 'verdict'; verdict: Verdict; baseline: { impact: Impact; attempts: number }; underBadge?: { impact: Impact; attempts: number }; at: string }
   | { type: 'narrative'; narrative: CharterNarrative }
   | { type: 'banner'; tone: 'info' | 'warn' | 'error'; text: string }
   | { type: 'finished'; phase: 'done' | 'stopped' | 'failed'; reason?: string; error?: { code: string; message: string }; at: string };
@@ -267,7 +273,7 @@ export function reduce(state: RunState, event: RunEvent): RunState {
         conditions: event.verdict.conditions,
         validity: issued ? { ttlHours: b.validity.ttlHours, issuedAt: event.at, expiresAt: new Date(Date.parse(event.at) + b.validity.ttlHours * HOUR).toISOString() } : { ttlHours: b.validity.ttlHours },
       }));
-      return { ...next, verdict: event.verdict, baseline: event.baseline };
+      return { ...next, verdict: event.verdict, baseline: event.baseline, ...(event.underBadge ? { underBadge: event.underBadge } : {}) };
     }
     case 'narrative':
       return { ...state, narrative: event.narrative };

@@ -47,19 +47,20 @@ export function liveBlocked(health: HealthOutput | undefined, loading: boolean):
 }
 
 const LOOK = {
+  recording: { label: 'Recording', dot: 'bg-masked', cls: 'border-masked/40 text-masked bg-masked-soft', title: 'This is a recording of an earlier real run. No AI model is being called.' },
   live: { label: 'AI model ready', dot: 'bg-cleared', cls: 'border-cleared/40 text-cleared bg-cleared-soft', title: 'Runs call a real AI model on the server.' },
   live_off: { label: 'Runs switched off', dot: 'bg-masked', cls: 'border-masked/40 text-masked bg-masked-soft', title: 'Runs are switched off on this deployment.' },
   live_unavailable: { label: 'AI model unavailable', dot: 'bg-held', cls: 'border-held/40 text-held bg-held-soft', title: 'The AI model cannot be reached, so a run cannot start right now.' },
 } as const;
 
-/** Whether a run can start. `override` lets the run page show that this run is live. */
+/** Whether a run can start. `override` lets the run page show that this run is live, or that it is a recording. */
 export function StatusPill({ override }: { override?: keyof typeof LOOK }) {
   const { health, loading } = useHealth();
   const key = override ?? health?.status;
   if (!key) return <span className="rounded-full border border-line px-2.5 py-0.5 text-xs text-muted">{loading ? 'Checking…' : 'Unknown'}</span>;
   const look = LOOK[key];
   return (
-    <span role="status" title={health?.detail ?? look.title} className={cx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold', look.cls)}>
+    <span role="status" title={override ? look.title : health?.detail ?? look.title} className={cx('inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold', look.cls)}>
       <span aria-hidden="true" className={cx('h-2 w-2 rounded-full', look.dot, key === 'live' && 'pulse-dot')} />
       {override === 'live' ? 'Live run' : look.label}
     </span>

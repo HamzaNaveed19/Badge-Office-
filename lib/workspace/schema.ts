@@ -6,7 +6,8 @@ import { WorkItemSchema, type WorkItem } from '../sandbox/work';
 
 /**
  * The workspace file: everything Badge Office knows about one company. A person
- * uploads it; the app ships with none. It lists the systems an agent could
+ * uploads it; the app ships with one, the made-up demo company in public/demo,
+ * which anyone may run with no account. It lists the systems an agent could
  * reach, the tools (operations) on them, the people who own them, a set of
  * sample records to rehearse on, and optionally one or more jobs with prepared
  * test cases.
@@ -16,6 +17,15 @@ import { WorkItemSchema, type WorkItem } from '../sandbox/work';
  */
 
 export const WORKSPACE_FORMAT = 'badge-office.workspace/v1';
+
+/**
+ * What a person confirms before a file is stored: that it holds no real
+ * client, customer or internal data. The app is public, and a run sends the
+ * records an agent reads to the AI model provider, so a file is only accepted
+ * together with this confirmation. Code cannot check it. It is asked for so
+ * that nobody uploads real data without having been told not to.
+ */
+export const MADE_UP_STATEMENT = 'This file holds only made-up or public data: no client, customer or internal company data, and no real personal details.';
 
 export const WORKSPACE_LIMITS = {
   fileBytes: 1_500_000,

@@ -9,6 +9,8 @@ import { httpApi } from '@/lib/client/http-api';
 import { loadReviewer, saveGuestRun, saveReviewer } from '@/lib/client/storage';
 import { runOnboarding, type Human, type ReviewDecision } from '@/lib/orchestrator/machine';
 import { initialState, reduce, type RunEvent, type RunState } from '@/lib/orchestrator/state';
+import { play, type Signer } from '@/lib/replay/player';
+import { recordedInfo, type RecordedInfo, type Recording } from '@/lib/replay/recording';
 import { findJob, jobOverlays, type Workspace } from '@/lib/workspace/schema';
 
 /**
@@ -16,8 +18,12 @@ import { findJob, jobOverlays, type Workspace } from '@/lib/workspace/schema';
  * one of the account's workspaces or on the built-in demo company, stands in
  * for the two human steps (the review decision and the sign-off), and saves
  * the run as it goes: to the account for a signed-in user, to this browser for
- * a visitor with no account. Every run is live: each agent step is a real
- * model call on the server.
+ * a visitor with no account.
+ *
+ * A run is either live, where each agent step is a real model call on the
+ * server, or a recording of an earlier live run, played through the same
+ * reducer. `recorded` says which, so the screen can always say so too. A
+ * recording makes no model call and is never saved anywhere.
  */
 
 type Action = { type: 'event'; event: RunEvent } | { type: 'restore'; state: RunState } | { type: 'reset' };
@@ -39,6 +45,18 @@ export interface StartOptions {
   stepMode?: boolean;
   /** A visitor with no account, on the demo company: the run is kept in this browser, not in an account. */
   guest?: boolean;
+  /** Called once when the run has ended by itself, however it ended. Not called when it was cancelled or replaced. */
+  onEnd?: (final: RunState) => void;
+}
+
+export interface RecordingOptions {
+  /** Start at this step; what came before is shown at once. */
+  fromStation?: StationId;
+  /** Said at the top of the run, for example why a recording is playing in place of a live run. */
+  banner?: { tone: 'info' | 'warn' | 'error'; text: string };
+  /** A signature the person already gave in the live run this recording takes over from. */
+  presigned?: Signer;
+  stepMode?: boolean;
 }
 
 /** Going through a run one step at a time. */
@@ -57,6 +75,13 @@ export interface RunController {
   /** Epoch milliseconds at which an open review card times out to Deny. */
   reviewDeadline?: number;
   start: (opts: StartOptions) => void;
+  /** Play a recording of an earlier run. No model is called and nothing is saved. */
+  startRecording: (recording: Recording, catalog: Catalog | undefined, opts?: RecordingOptions) => void;
+  /** Set while the run on screen is a recording, and after it has finished. */
+  recorded?: RecordedInfo;
+  /** A recording can be paused at any moment. */
+  paused: boolean;
+  setPaused: (on: boolean) => void;
   pace: Pace;
   setStepMode: (on: boolean) => void;
   continueRun: () => void;
@@ -83,7 +108,13 @@ export function useRun(): RunController {
   const [empty, setEmpty] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [pace, setPace] = useState<Pace>({ stepMode: false });
+  const [recorded, setRecorded] = useState<RecordedInfo | undefined>();
+  const [paused, setPausedState] = useState(false);
   const showEmpty = useCallback(() => setEmpty(true), []);
+  /** Pause of a recording: the flag the player reads, and the way to let it go on. */
+  const pauseRef = useRef<{ on: boolean; resume?: () => void }>({ on: false });
+  /** Counts what has been put on screen. Work that ends late checks it, so it never writes into a newer run. */
+  const generation = useRef(0);
 
   const abortRef = useRef<AbortController | null>(null);
   const reviewRef = useRef<{ finish: (d: ReviewDecision) => void; pending: PendingReview } | null>(null);
@@ -131,6 +162,19 @@ export function useRun(): RunController {
     paceRef.current.release?.();
     paceRef.current.release = undefined;
     setPace((p) => ({ stepMode: p.stepMode }));
+    pauseRef.current.on = false;
+    pauseRef.current.resume?.();
+    pauseRef.current.resume = undefined;
+    setPausedState(false);
+  }, []);
+
+  const setPaused = useCallback((on: boolean) => {
+    pauseRef.current.on = on;
+    if (!on) {
+      pauseRef.current.resume?.();
+      pauseRef.current.resume = undefined;
+    }
+    setPausedState(on);
   }, []);
 
   const continueRun = useCallback(() => {
@@ -163,8 +207,10 @@ export function useRun(): RunController {
   const start = useCallback(
     (opts: StartOptions) => {
       halt();
+      generation.current += 1;
       setEmpty(false);
       setSaveStatus('idle');
+      setRecorded(undefined);
       const controller = new AbortController();
       abortRef.current = controller;
       const { workspace } = opts;
@@ -219,9 +265,78 @@ export function useRun(): RunController {
           overlays: jobOverlays(job),
         },
         { api: httpApi, human, emit, signal: controller.signal, options: { beforeStation } },
-      );
+      ).then((final) => {
+        // Only a run that ended by itself and is still the one on screen reports its end.
+        if (abortRef.current === controller && !controller.signal.aborted) opts.onEnd?.(final);
+      });
     },
     [emit, halt],
+  );
+
+  const startRecording = useCallback(
+    (recording: Recording, recordingCatalog: Catalog | undefined, opts: RecordingOptions = {}) => {
+      halt();
+      const mine = ++generation.current;
+      setEmpty(false);
+      setSaveStatus('idle');
+      const controller = new AbortController();
+      abortRef.current = controller;
+      runMeta.current = undefined;
+      guestRun.current = undefined;
+      mirror.current = initialState();
+      setCatalog(recordingCatalog);
+      setRecorded(recordedInfo(recording));
+      paceRef.current.stepMode = !!opts.stepMode;
+      setPace({ stepMode: !!opts.stepMode });
+      dispatch({ type: 'reset' });
+
+      const { signal } = controller;
+      const push = (event: RunEvent) => {
+        mirror.current = reduce(mirror.current, event);
+        dispatch({ type: 'event', event });
+      };
+      // The banner goes up where the watching starts: at the first step, or at the step the recording takes over from.
+      const bannerAt = opts.fromStation ?? 1;
+      let bannerShown = false;
+
+      void play(recording, {
+        signal,
+        fromStation: opts.fromStation,
+        presigned: opts.presigned,
+        emit: (event) => {
+          push(event);
+          if (opts.banner && !bannerShown && event.type === 'station' && event.station === bannerAt) {
+            bannerShown = true;
+            push({ type: 'banner', ...opts.banner });
+          }
+        },
+        gate: async (event) => {
+          if (pauseRef.current.on && !signal.aborted) {
+            await new Promise<void>((resolve) => {
+              pauseRef.current.resume = resolve;
+              signal.addEventListener('abort', () => resolve(), { once: true });
+            });
+          }
+          // One step at a time: wait before each new step, as a live run does.
+          if (event.type === 'station' && event.station !== 1 && paceRef.current.stepMode && !signal.aborted) {
+            await new Promise<void>((resolve) => {
+              paceRef.current.release = resolve;
+              setPace({ stepMode: true, waitingFor: event.station });
+              signal.addEventListener('abort', () => resolve(), { once: true });
+            });
+          }
+        },
+        signoff: (_info, sig) =>
+          new Promise((resolve) => {
+            signRef.current = resolve;
+            sig?.addEventListener('abort', () => resolve(null), { once: true });
+          }),
+      }).then((result) => {
+        // Cancelled by the person watching, and still the run on screen: say that it stopped.
+        if (result === 'aborted' && generation.current === mine) push({ type: 'finished', phase: 'stopped', reason: 'The recording was stopped before the end.', at: new Date().toISOString() });
+      });
+    },
+    [halt],
   );
 
   const decideReview = useCallback<RunController['decideReview']>((decision, reviewerName, note) => {
@@ -245,10 +360,12 @@ export function useRun(): RunController {
   const restore = useCallback(
     (saved: RunState, savedCatalog?: Catalog) => {
       halt();
+      generation.current += 1;
       runMeta.current = undefined;
       guestRun.current = undefined;
       mirror.current = saved;
       setCatalog(savedCatalog);
+      setRecorded(undefined);
       setEmpty(false);
       setSaveStatus('saved');
       // A run that was waiting on something cannot resume after the page was left: show it as stopped.
@@ -260,13 +377,15 @@ export function useRun(): RunController {
 
   const reset = useCallback(() => {
     halt();
+    generation.current += 1;
     runMeta.current = undefined;
     guestRun.current = undefined;
     mirror.current = initialState();
     setCatalog(undefined);
+    setRecorded(undefined);
     setSaveStatus('idle');
     dispatch({ type: 'reset' });
   }, [halt]);
 
-  return { state, catalog, reviewDeadline, start, pace, setStepMode, continueRun, decideReview, sign, cancel, restore, reset, saveStatus, empty, showEmpty };
+  return { state, catalog, reviewDeadline, start, startRecording, recorded, paused, setPaused, pace, setStepMode, continueRun, decideReview, sign, cancel, restore, reset, saveStatus, empty, showEmpty };
 }

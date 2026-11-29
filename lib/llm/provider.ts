@@ -4,9 +4,18 @@
  * recorded replies.
  */
 
+/**
+ * How much model a step needs. `strong` is for steps that reason, plan or use
+ * tools; `fast` is for short, well-bounded steps, which a smaller and cheaper
+ * model does as well. A deployment with one model serves both with it.
+ */
+export type ModelTier = 'strong' | 'fast';
+
 export interface LlmRequest {
   /** Agent making the call; the mock keys its replies on it. */
   agent: string;
+  /** Which of the deployment's models to ask first. Defaults to strong. */
+  tier?: ModelTier;
   system: string;
   user: string;
   maxTokens: number;

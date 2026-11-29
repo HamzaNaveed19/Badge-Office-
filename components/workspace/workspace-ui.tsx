@@ -9,8 +9,9 @@ import { api, ApiFailure, signInUrl, type Me, type WorkspaceDetail, type Workspa
 import { DEMO_FILE_NAME, DEMO_FILE_URL } from '@/lib/client/demo';
 import { TRY_RUN_URL, queueDemoJob, savePendingJob } from '@/lib/client/storage';
 import { MAX_JOB_CHARS, MIN_JOB_CHARS, screenText } from '@/lib/guard/input-screen';
+import { hasRecording } from '@/lib/replay/recording';
 import { APPETITES, APPETITE_LABEL } from '@/lib/risk/appetite';
-import { WORKSPACE_LIMITS } from '@/lib/workspace/schema';
+import { MADE_UP_STATEMENT, WORKSPACE_LIMITS } from '@/lib/workspace/schema';
 import { liveBlocked, useHealth } from '../site/status-pill';
 import { Button, cx, linkButton, Notice } from '../ui';
 
@@ -42,11 +43,17 @@ export function UploadBox({ onDone, compact = false }: { onDone?: (workspace: Wo
   const [errors, setErrors] = useState<string[]>([]);
   const [done, setDone] = useState<{ workspace: WorkspaceSummary; warnings: string[] } | undefined>();
   const [over, setOver] = useState(false);
+  // Nothing is uploaded until the person has confirmed the file holds no real data. The server checks it again.
+  const [madeUp, setMadeUp] = useState(false);
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
     setErrors([]);
     setDone(undefined);
+    if (!madeUp) {
+      setErrors(['Tick the box first: confirm that the file holds only made-up or public data.']);
+      return;
+    }
     if (file.size > WORKSPACE_LIMITS.fileBytes) {
       setErrors([`This file is ${(file.size / 1_000_000).toFixed(1)} MB. The largest a workspace file can be is ${(WORKSPACE_LIMITS.fileBytes / 1_000_000).toFixed(1)} MB. A few dozen sample records per collection is enough.`]);
       return;
@@ -60,7 +67,7 @@ export function UploadBox({ onDone, compact = false }: { onDone?: (workspace: Wo
     }
     setBusy(true);
     try {
-      const result = await api.createWorkspace({ file: parsed });
+      const result = await api.createWorkspace({ file: parsed, madeUp: true });
       setDone(result);
       onDone?.(result.workspace);
     } catch (err) {
@@ -85,13 +92,17 @@ export function UploadBox({ onDone, compact = false }: { onDone?: (workspace: Wo
       >
         <p className="font-semibold">{busy ? 'Checking the file…' : 'Drop a workspace file here'}</p>
         <p className="mt-0.5 text-sm text-muted">A workspace file describes one company: its systems, the tools an agent could use, the people who own them and a few sample records.</p>
+        <label className="mx-auto mt-3 flex max-w-xl items-start gap-2 rounded-lg border border-held/40 bg-held-soft/60 p-2.5 text-left text-sm">
+          <input type="checkbox" checked={madeUp} onChange={(e) => setMadeUp(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{MADE_UP_STATEMENT}</span>
+        </label>
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
-          <Button variant="primary" disabled={busy} onClick={() => input.current?.click()}>Choose a file…</Button>
+          <Button variant="primary" disabled={busy || !madeUp} title={madeUp ? undefined : 'Tick the box above first'} onClick={() => input.current?.click()}>Choose a file…</Button>
           <span className="text-sm text-muted">or</span>
-          <DemoFileLink label="Download the demo file to try" />
+          <DemoFileLink label="Download the demo file to copy from" />
         </div>
         <input ref={input} type="file" accept="application/json,.json" className="sr-only" aria-label="Workspace file" onChange={(e) => void upload(e.target.files?.[0])} />
-        <p className="mt-3 text-xs text-muted">The file is stored in your account and only you can see it. Use sample records, not live customer data, and never include passwords or API keys.</p>
+        <p className="mt-3 text-xs text-muted">The file is stored in your account and only you can see it. During a run, the records an agent reads are sent to the AI model provider, which is why real data does not belong here. Never include passwords or API keys: a file that appears to hold one is refused.</p>
       </div>
 
       {errors.length ? (
@@ -188,7 +199,7 @@ export function JobStarter({ workspace, me, guest = false }: { workspace: Worksp
         </label>
         {left !== undefined ? <span className="text-sm text-muted" title="Each run calls a real AI model many times, so runs are limited per day.">{left} of {me?.usage.limit} runs left today</span> : null}
       </div>
-      {blocked ? <Notice tone="warn" role="status">{blocked}</Notice> : null}
+      {blocked ? <Notice tone="warn" role="status">{blocked}{guest ? ' The recorded runs below still play: each is a real run made earlier, and it needs no AI model now.' : ''}</Notice> : null}
 
       {workspace.jobs.length ? (
         <div>
@@ -202,14 +213,19 @@ export function JobStarter({ workspace, me, guest = false }: { workspace: Worksp
                   {j.summary ? <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">The agent</dt><dd>{j.summary}</dd></div> : null}
                   {j.risk ? <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted">The danger</dt><dd>{j.risk}</dd></div> : null}
                 </dl>
-                <div className="mt-3">
+                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
                   {blocked ? (
-                    <Button disabled title={blocked}>Start this run</Button>
+                    guest && hasRecording(j.id) ? (
+                      <Link href={`/try?watch=${j.id}`} className={linkButton(true)}>Watch the recorded run →</Link>
+                    ) : (
+                      <Button disabled title={blocked}>Start this run</Button>
+                    )
                   ) : guest ? (
                     <Button variant="primary" onClick={() => startDemoJob(j.id)}>Run it live →</Button>
                   ) : (
                     <Link href={`/run?workspace=${workspace.id}&job=${j.id}${extra}`} className={linkButton(true)}>Start this run →</Link>
                   )}
+                  {guest && !blocked && hasRecording(j.id) ? <Link href={`/try?watch=${j.id}`} className="text-sm font-semibold text-accent underline">or watch a recording (about a minute)</Link> : null}
                 </div>
               </li>
             ))}

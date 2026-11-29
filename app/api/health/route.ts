@@ -12,5 +12,9 @@ export const dynamic = 'force-dynamic';
  */
 export async function GET(): Promise<Response> {
   const [health, database, isSignedIn] = await Promise.all([getServer().health(), databaseHealth(), signedIn()]);
-  return Response.json({ ...health, database, signedIn: isSignedIn, guestRuns: getConfig().guest.enabled }, { headers: { 'Cache-Control': 'no-store' } });
+  const config = getConfig();
+  return Response.json(
+    { ...health, ...(health.model && config.llm.fastModel ? { fastModel: config.llm.fastModel } : {}), database, signedIn: isSignedIn, guestRuns: config.guest.enabled },
+    { headers: { 'Cache-Control': 'no-store' } },
+  );
 }

@@ -26,7 +26,7 @@ function ProfileForm({ me, onSaved }: { me: Me; onSaved: () => void }) {
   return (
     <form className="card grid gap-3 p-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       <h2 className="font-display text-xl font-bold">Your details</h2>
-      <p className="text-sm text-muted">Signed in as <strong className="text-ink">{me.user.email}</strong>. Your name and role are offered when you sign a badge or decide a review; you can change them each time.</p>
+      <p className="text-sm text-muted">Signed in as <strong className="text-ink">{me.user.email}</strong>. Your name is shown in the menu and on your dashboard. When you sign a badge you type your name yourself each time: the app never fills in a signature.</p>
       <label className="text-sm"><span className="block text-xs font-semibold">Your name</span><input value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={80} className="mt-0.5 w-full max-w-sm rounded-md border border-line bg-card px-2.5 py-1.5" /></label>
       <label className="text-sm"><span className="block text-xs font-semibold">Your role</span><input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} maxLength={80} placeholder="For example, Head of Operations" className="mt-0.5 w-full max-w-sm rounded-md border border-line bg-card px-2.5 py-1.5" /></label>
       <div className="flex flex-wrap items-center gap-3">

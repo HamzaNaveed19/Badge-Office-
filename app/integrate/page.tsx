@@ -96,7 +96,10 @@ export default function IntegratePage() {
 
       <h2 className="font-display mt-8 text-2xl font-bold">Where the catalog comes from</h2>
       <p className="mt-1 text-sm">
-        The gateway needs two files: the badge, and the catalog it was designed against, which is the list of tools with their risk labels. The catalog is the <Op>systems</Op>, <Op>tools</Op> and <Op>people</Op> part of your workspace file. Open the workspace and choose <strong>Download this file</strong>, or take the badge from <Link href="/registry" className="font-semibold text-accent underline">your badges</Link>.
+        The gateway needs two files: the badge, and the catalog it was designed against, which is the list of tools with their risk labels. Both come from the result of a run. Under <strong>Take it with you</strong>, download the badge file; under <strong>What happens on Monday?</strong>, choose <strong>Download the tool list the gateway needs</strong>. That file is already in the shape <Op>createGateway</Op> reads, so the two imports in the code above work as written. With an account, the badge is also kept under <Link href="/registry" className="font-semibold text-accent underline">your badges</Link>.
+      </p>
+      <p className="mt-2 text-sm text-muted">
+        A workspace file holds the same information under everyday names (<Op>tools</Op>, <Op>people</Op>). It is what you upload, not what the gateway reads: use the tool list from the result.
       </p>
 
       <h2 className="font-display mt-8 text-2xl font-bold">Before you rely on a badge in production</h2>
@@ -109,7 +112,7 @@ export default function IntegratePage() {
       </ul>
 
       <p className="mt-8 text-sm">
-        New here? <Link href="/guide" className="font-semibold text-accent underline">Read the guide</Link>, then <Link href="/dashboard" className="font-semibold text-accent underline">start a run</Link> and download the policy file from its result.
+        New here? <Link href="/try" className="font-semibold text-accent underline">Run the demo company</Link>, which needs no account, and download the badge and the tool list from its result. <Link href="/guide" className="font-semibold text-accent underline">The guide</Link> explains each step.
       </p>
     </article>
   );

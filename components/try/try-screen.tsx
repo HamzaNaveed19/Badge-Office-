@@ -19,7 +19,8 @@ import { JobStarter, statsLine } from '../workspace/workspace-ui';
  */
 export function TryScreen() {
   const params = useSearchParams();
-  const running = params.has('run') || params.has('last');
+  // run: a job was queued by a click. last: the run this browser kept. watch: a recording, which costs nothing to play.
+  const running = params.has('run') || params.has('last') || params.has('watch');
   return running ? <RunScreen guest /> : <TryLobby />;
 }
 

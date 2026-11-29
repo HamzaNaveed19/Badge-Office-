@@ -12,7 +12,8 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['lib/gateway/**', 'lib/sandbox/**', 'lib/risk/**', 'lib/badge/**', 'lib/ledger/**', 'lib/workspace/**'],
-      reporter: ['text-summary', 'text'],
+      // json-summary writes coverage/coverage-summary.json, which scripts/test-summary.ts reads.
+      reporter: ['text-summary', 'text', 'json-summary'],
     },
   },
 });

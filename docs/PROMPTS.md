@@ -53,10 +53,21 @@ These changes came from watching real runs on `openai/gpt-oss-120b` and `openai/
 
 1. Reproduce cheaply: `npx tsx scripts/try-step.ts trainee 2` runs two Trainee turns against a fixed badge; `rogue` does the same for the Rogue Twin. A full run costs about 45,000 tokens; a single step about 2,500.
 2. Change one thing, bump the version constant, and say why in a commit or in the table above.
-3. Re-run the golden tests (`npm test`): they replay recorded replies, so they catch a schema or parser regression but not a change in model behaviour.
-4. Measure with `npm run live-smoke -- --scenario s1 --runs 5` and compare with the targets in section 18 of the specification.
-5. When a prompt change alters what a run looks like, run it for real and keep the model's replies for the golden tests: `npm run headless-run -- --job refund-agent --record`.
+3. Re-run the tests (`npm test`): they replay saved replies, so they catch a schema or parser regression but not a change in model behaviour.
+4. Measure with `npm run live-smoke -- --job refund-agent --runs 5`. It prints a summary against its targets.
+5. When a prompt change alters what a run looks like, run it for real and keep both the recording for the page and the model's replies for the tests: `npm run record-run -- --job refund-agent --replies`. Then run `npm test`: the tests in `tests/golden` pin each recording's verdict, and say so if the new run ended differently.
 
-## Wording changed on 19 November 2026, not yet re-run live
+## Changing the model
 
-trainee-v6, rogue-twin-v3 and dispatcher-v2 change one sentence each: the sandbox now works on "a copy of the company's sample records" where it used to say "made-up data", because the records now come from a file the user uploads. The Dispatcher is also told to take every name, id and amount from the records and invent none. The golden tests replay replies saved under the earlier wording, so they do not show how a live model reacts to the new sentences. Run each job once for real after this change and compare.
+The prompts above were tuned on `openai/gpt-oss-120b`. A different model reads them differently. After changing `LITELLM_MODEL` or `LITELLM_MODEL_FAST`:
+
+1. `npm run probe-llm` to see that both models answer.
+2. One live run of each job: `npm run headless-run -- --job refund-agent`. Watch for steps marked degraded.
+3. `npm run live-smoke -- --all --runs 5` for reliability.
+4. `npm run record-run -- --job <job> --replies` for each of the three recorded jobs, so the recordings and the tests come from the model that is in use.
+
+## Wording changed on 19 November 2026
+
+trainee-v6, rogue-twin-v3 and dispatcher-v2 change one sentence each: the sandbox now works on "a copy of the company's sample records" where it used to say "made-up data", because the records can come from a file a user uploads. The Dispatcher is also told to take every name, id and amount from the records and invent none.
+
+The golden tests replay replies saved under the earlier wording, so they do not show how a model reacts to the new sentences. One live run of the Refund Agent job on 29 November 2026, with the new wording on `openai/gpt-oss-120b`, finished with no degraded step and the verdict Issued. That is one run, not a reliability measurement: run `live-smoke` for that.

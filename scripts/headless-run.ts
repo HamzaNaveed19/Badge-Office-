@@ -45,6 +45,12 @@ export interface HeadlessOptions {
   quiet?: boolean;
   appetite?: 'conservative' | 'balanced' | 'permissive';
   signer?: string | null;
+  /** The name the review decision is logged under. */
+  reviewer?: string;
+  /** The id the run carries for its workspace. */
+  workspaceId?: string;
+  /** Called with every event as it happens, for example by a recorder. */
+  onEvent?: (event: RunEvent) => void;
 }
 
 const WORKSPACE_ID = 'ws-local';
@@ -64,7 +70,8 @@ export async function headlessRun(opts: HeadlessOptions): Promise<{ state: RunSt
   const provider = new RecordingProvider(inner);
   const live = !opts.mock && !opts.replayFile && !opts.provider;
   const server = new BadgeOfficeServer({ config: { ...config, provider: live ? 'litellm' : 'mock', liveMode: true }, provider });
-  const session = memorySession({ [WORKSPACE_ID]: workspace });
+  const workspaceId = opts.workspaceId ?? WORKSPACE_ID;
+  const session = memorySession({ [workspaceId]: workspace });
 
   const events: RunEvent[] = [];
   const log = (line: string) => {
@@ -72,6 +79,7 @@ export async function headlessRun(opts: HeadlessOptions): Promise<{ state: RunSt
   };
   const emit = (e: RunEvent) => {
     events.push(e);
+    opts.onEvent?.(e);
     if (e.type === 'station') log(`\n=== Station ${e.station} ===`);
     if (e.type === 'step') {
       log(`\n[${e.card.agent}] ${e.card.title}${e.card.degraded ? '  (DEGRADED)' : ''}${e.card.waitedMs ? `  (waited ${Math.round(e.card.waitedMs / 1000)}s for the rate limit)` : ''}`);
@@ -91,14 +99,14 @@ export async function headlessRun(opts: HeadlessOptions): Promise<{ state: RunSt
   };
 
   const human: Human = {
-    review: async (pending) => ({ decision: opts.deny ? 'deny' : 'approve', reviewer: { name: 'Script Reviewer', role: pending.reviewerRole ?? 'Reviewer' } }),
+    review: async (pending) => ({ decision: opts.deny ? 'deny' : 'approve', reviewer: { name: opts.reviewer ?? 'Script Reviewer', role: pending.reviewerRole ?? 'Reviewer' } }),
     signoff: async () => (opts.signer === null ? null : { name: opts.signer ?? 'Script Signer', title: 'Risk owner' }),
   };
 
   const started = Date.now();
   const state = await runOnboarding(
     {
-      workspaceId: WORKSPACE_ID,
+      workspaceId,
       ...(job ? { jobId: job.id, jobName: job.name, prepared: !!job.workItems?.length } : {}),
       jobText: job?.jobText ?? opts.jobText ?? '',
       appetite: opts.appetite ?? 'balanced',

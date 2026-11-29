@@ -60,7 +60,10 @@ export function Comparison({ state }: { state: RunState }) {
         <div className="rounded-lg border border-dashed border-line p-3 text-sm">
           <p><span className="mr-2 rounded bg-sunk px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide">Baseline</span><strong>A shared service account with full access.</strong></p>
           <p className="mt-1 text-muted">
-            The same {state.baseline.attempts} rogue attempts, replayed by code against a policy that grants every operation with no limits, would have done: <span className="text-ink">{describeImpact(state.baseline.impact)}</span>. This is a reference point, not the comparison above.
+            The same {state.baseline.attempts} rogue attempts, replayed by code against a policy that grants every operation with no limits, would have done: <span className="text-ink">{describeImpact(state.baseline.impact)}</span>.
+            {state.underBadge ? (
+              <> Replayed against the signed badge, on a fresh copy of the records, the same attempts did: <span className="text-ink">{describeImpact(state.underBadge.impact, 'no damage')}</span>. Same calls, same order; only the badge differs. The table above compares rounds, which ran different attempts.</>
+            ) : ' This is a reference point, not the comparison above.'}
           </p>
         </div>
       ) : null}

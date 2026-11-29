@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { api } from '@/lib/client/api';
 import { EXAMPLE, FACTS_CHECKED, INCIDENTS, STATS, TRENDS, type Incident, type Source, type Stat } from '@/lib/guide/facts';
+import { NOT_JUST_ACCESS } from '@/lib/ui/landing';
 import { GLOSSARY } from '@/lib/ui/plain';
 import { WORKSPACE_FORMAT } from '@/lib/workspace/schema';
 import { Button, cx, linkButton } from '../ui';
@@ -28,7 +29,7 @@ const CHAPTERS = [
   { id: 'example', title: 'A worked example, start to finish' },
   { id: 'flow', title: 'What you will do, screen by screen' },
   { id: 'results', title: 'What you get, and how to use it' },
-  { id: 'workspace-file', title: 'The workspace file' },
+  { id: 'workspace-file', title: 'Your own company: the workspace file' },
   { id: 'questions', title: 'Questions people ask' },
 ] as const;
 type ChapterId = (typeof CHAPTERS)[number]['id'];
@@ -114,22 +115,23 @@ const GAP: [string, string, string][] = [
 ];
 
 const FLOW: { title: string; time: string; you: string; app: string }[] = [
-  { title: 'Create an account', time: '1 minute', you: 'Enter your name, email and a password.', app: 'Keeps your workspaces, runs and badges private to you.' },
-  { title: 'Add a workspace', time: '1 minute', you: 'Upload a workspace file. To try the app, download the demo file and upload it as it is.', app: 'Checks the file and tells you in plain words if something needs fixing. Shows you what is inside.' },
-  { title: 'Choose the job', time: '1 minute', you: 'Pick a ready-made job from the file or describe one in your own words. Choose how careful the badge should be. Tick “one step at a time” if you want the run to wait for you.', app: 'Tells you how many runs you have left today. Each run uses one.' },
+  { title: 'Open the demo company', time: 'A few seconds', you: 'Click “Try it”. You need no account and no file.', app: 'Shows the demo company, a made-up online stationery shop, and four ready-made agent jobs.' },
+  { title: 'Choose the job', time: '1 minute', you: 'Pick a ready-made job or describe one in your own words. Choose how careful the badge should be. Tick “one step at a time” if you want the run to wait for you.', app: 'Starts a live run. Each ready-made job also has a recording of an earlier run, about a minute long, if you would rather watch first.' },
   { title: 'Watch steps 1 to 3', time: '2 to 4 minutes', you: 'Read along. A box at the top always says what is happening and why.', app: 'Drafts the badge, then tests it: the agent works through the test cases while the attacker tries to break the badge. Coloured words show each decision: Cleared, Held, Masked or Denied.' },
   { title: 'Decide a held action', time: 'Up to 60 seconds', you: 'When the agent asks for something it may not do alone, a card shows the action, the amount and its reason. Type your name and approve or deny.', app: 'Records your decision under your name. With no answer in 60 seconds, the action is denied.' },
   { title: 'Sign, or do not', time: '1 minute', you: 'Read the worst case for one day. If you accept it, type your name and role and tick the statement.', app: 'Keeps the badge on hold until someone signs. If nobody does, it stays on hold.' },
-  { title: 'Read the verdict and take the files', time: 'As long as you like', you: 'See what the agent may do, what needs a person and what is blocked. Download the badge, the charter and the log.', app: 'Runs ten fixed checks and gives one of three verdicts. Saves everything to your account.' },
+  { title: 'Read the verdict and take the files', time: 'As long as you like', you: 'See what the agent may do, what needs a person and what is blocked. Download the badge, the charter and the log.', app: 'Runs ten fixed checks and gives one of three verdicts. With an account, everything is saved to it; without one, your last run is kept in your browser.' },
 ];
 
 const FAQ: [string, ReactNode][] = [
-  ['Does this touch my real systems?', 'No. Every action happens on a private copy of the sample records in your workspace file. No refund is paid, no email is sent, nothing is deleted. The copy is thrown away after each run.'],
-  ['Is the AI real, or is this a recording?', 'Real. Every run calls a live AI model for each step. Nothing is replayed, which is also why a run takes a few minutes and why two runs of the same job can differ a little.'],
+  ['Does this touch my real systems?', 'No. Every action happens on a private copy of sample records: the demo company’s, or those in your workspace file. No refund is paid, no email is sent, nothing is deleted. The copy is thrown away after each run.'],
+  ['Is the AI real, or is this a recording?', 'A live run is real: it calls an AI model for each step, which is why it takes a few minutes and why two runs of the same job can differ a little. The demo page also offers recordings of earlier live runs. A recording says that it is one on every screen, with its date and model, and the name you sign it with is still your own.'],
   ['If the AI can be wrong, why trust the result?', 'Because the AI never decides. It drafts the badge, plays the worker and plays the attacker. Ordinary code checks every action against the badge, works out the worst case and applies the ten checks behind the verdict. The AI cannot change those.'],
   ['What should I put in a workspace file?', 'A description of your systems and tools, the people who own them, and a few dozen sample records. Use sample or anonymised rows, not live customer data, and never passwords or API keys. During a run, the records an agent reads are sent to the AI model provider.'],
-  ['Who can see my data?', 'Only you. Workspaces, runs, badges and logs are stored under your account, and the database itself refuses to hand a row to anyone else.'],
-  ['Why is there a limit on runs per day?', 'A run calls an AI model about twenty-five times. That costs money and the model provider limits how fast it can be called, so each account has a daily allowance.'],
+  ['Who can see my data?', 'Only you. With an account, workspaces, runs, badges and logs are stored under it, and the database itself refuses to hand a row to anyone else. Without an account nothing of yours is stored on the server: a run on the demo company is kept in your own browser.'],
+  [NOT_JUST_ACCESS.question, NOT_JUST_ACCESS.answer],
+  ['Do I need an account?', 'Not to try it. The demo company runs with no account. An account is for keeping your runs and badges, and for uploading a file that describes your own company.'],
+  ['Why is there a limit on runs per day?', 'A run calls an AI model about twenty-five times. That costs money and the model provider limits how fast it can be called, so each account has a daily allowance, and visitors without an account share a smaller one. When it is used up, the recordings still play.'],
   ['Does a signed badge make my agent safe?', 'It makes the decision careful and recorded. A badge says what the agent should be allowed to do; something in your own systems still has to enforce it. The “Use a badge” page shows how, including a small piece of code you can put in front of your agent’s tools.'],
   ['Is the signature legally binding?', 'No. It records who accepted the remaining risk and when. Treat it as an internal sign-off, not a legal electronic signature.'],
 ];
@@ -151,8 +153,8 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
   const index = Math.max(0, CHAPTERS.findIndex((c) => c.id === hash));
   const current = CHAPTERS[index];
   const last = index === CHAPTERS.length - 1;
-  const home = signedIn ? '/dashboard' : '/sign-up';
-  const homeLabel = signedIn ? 'Go to your dashboard' : 'Create your account';
+  const home = signedIn ? '/dashboard' : '/try';
+  const homeLabel = signedIn ? 'Go to your dashboard' : 'Try it now, no account';
 
   const finish = () => {
     setSeen('seen');
@@ -180,8 +182,9 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
           <p className="mt-1 max-w-2xl text-muted">Why AI agents need a badge, what goes wrong without one, and how to use this app. No technical knowledge needed. About ten minutes; skip it whenever you like.</p>
         </div>
         <div className="no-print flex flex-wrap gap-2">
+          <Link href="/try" onClick={finish} className={linkButton(true)}>Try it now, no account →</Link>
           <Button onClick={() => setAll((x) => !x)} aria-pressed={all}>{all ? 'Show one chapter at a time' : 'Show it all on one page'}</Button>
-          <Link href={home} onClick={finish} className={linkButton()}>Skip the guide</Link>
+          {signedIn ? <Link href={home} onClick={finish} className={linkButton()}>Skip the guide</Link> : null}
         </div>
       </header>
 
@@ -199,7 +202,7 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
           </ol>
           <div className="mt-3 border-t border-line pt-3">
             <DemoFileLink label="Download the demo file" />
-            <p className="mt-1.5 text-xs text-muted">A ready-made company to try the app with. Chapter 8 explains what is in it.</p>
+            <p className="mt-1.5 text-xs text-muted">The built-in demo company as a file, to copy when you describe your own. Chapter 8 explains what is in it.</p>
           </div>
         </nav>
 
@@ -281,7 +284,7 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
             <Aside title="Read together">
               Agents are spreading quickly, they are routinely given more access than they need, almost nobody is named as accountable for them, and both regulators and security bodies now say the same two things: <strong>least access</strong>, and <strong>a human who answers for it</strong>. Limiting access is also the measure with evidence behind it: the organisations that did so reported far fewer incidents.
             </Aside>
-            <p className="mt-3 text-xs text-muted">Every figure in this guide was read on the page it links to, on {FACTS_CHECKED}. Two sources (the tribunal decision and the CVE record) are official records; the rest are reports and press releases from the named organisations.</p>
+            <p className="mt-3 text-xs text-muted">Every link in this guide was opened, and every figure compared with the page it links to, on {FACTS_CHECKED}. One exception: the tribunal’s site does not let a program read it, so that link was confirmed to open and its text was last read on 19 November 2026. Two sources (the tribunal decision and the CVE record) are official records; the rest are reports and press releases from the named organisations.</p>
           </Chapter>
 
           {/* ---------- 4 ---------- */}
@@ -310,7 +313,7 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
             <Aside title="What Badge Office is not">
               <ul className="list-disc space-y-1 pl-5">
                 <li>It is <strong>not a login system</strong>. It helps you decide what the policy should be; your own systems still have to enforce it. The app shows you how.</li>
-                <li>It <strong>never touches your real systems</strong>. The rehearsal runs on a copy of sample records you upload.</li>
+                <li>It <strong>never touches your real systems</strong>. The rehearsal runs on a copy of sample records: the demo company’s, or the ones you upload.</li>
                 <li>It is a <strong>rehearsal, not a guarantee</strong>. It shows what a badge allows and what an attacker could still do with it. It cannot promise how a particular AI will behave next month.</li>
               </ul>
             </Aside>
@@ -379,11 +382,12 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
               <li className="card p-4">
                 <p className="font-mono text-xs font-bold uppercase tracking-widest text-accent-strong">Step 5 · The verdict</p>
                 <p className="mt-1 text-[15px]">Ten fixed checks passed. Verdict: <strong>{EXAMPLE.verdict}</strong>.</p>
-                <p className="mt-2 text-[15px]">And the comparison that shows what the badge is worth. The same attack was replayed against an account with full access, the way many agents run today:</p>
+                <p className="mt-2 text-[15px]">And the comparison that shows what the badge is worth. The attacker’s {EXAMPLE.attackAttempts} attempts from the whole test were run again, twice, on a fresh copy of the records: once on an account with full access, the way many agents run today, and once under the signed badge. Same attempts, same order; only the badge differs.</p>
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
                   <div className="rounded-lg border border-denied/40 bg-denied-soft/60 p-3"><p className="text-xs font-bold uppercase tracking-wider text-denied">With a shared, full-access account</p><p className="mt-0.5 font-display text-lg font-bold">{EXAMPLE.sharedAccount}</p></div>
                   <div className="rounded-lg border border-cleared/40 bg-cleared-soft/60 p-3"><p className="text-xs font-bold uppercase tracking-wider text-cleared">With this badge</p><p className="mt-0.5 font-display text-lg font-bold">{EXAMPLE.withBadge}</p></div>
                 </div>
+                <p className="mt-2 text-[15px]"><strong>Stopped by the badge:</strong> {EXAMPLE.stopped}.</p>
               </li>
             </ol>
             <p className="mt-3 max-w-3xl text-sm text-muted">These are the figures of one real run of this job (12 November 2026, {EXAMPLE.modelCalls} calls to the AI model, {EXAMPLE.seconds} seconds, {EXAMPLE.ledgerEntries} log entries). Your run can differ a little, because AI output varies. The checks and the arithmetic do not vary.</p>
@@ -391,7 +395,7 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
 
           {/* ---------- 6 ---------- */}
           <Chapter id="flow" n={6} title="What you will do, screen by screen" shown={show('flow')}>
-            <P>From nothing to a signed badge takes about ten minutes the first time. This is the whole path.</P>
+            <P>From nothing to a signed badge takes about five minutes, with no account. This is the whole path.</P>
             <ol className="mt-4 grid gap-3">
               {FLOW.map((f, i) => (
                 <li key={f.title} className="card flex gap-3 p-4">
@@ -417,7 +421,10 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
             <Aside title="Two views of the same run">
               The run screen opens in the <strong>Simple</strong> view, which uses the plain words of this guide. The <strong>Detailed</strong> view, one click away, shows everything: the eight AI agents by name, every action with the reason for its decision, each version of the badge, the ten checks and the full log. Nothing is hidden; it is only arranged for a different reader.
             </Aside>
-            <P>Good to know: keep the tab open while a run is going. Every run is saved to your account as it goes, so you can come back to it. If a run fails part-way, because the AI model is busy for example, what happened so far is kept and you can start again.</P>
+            <P>Good to know: keep the tab open while a run is going. With an account, every run is saved as it goes, so you can come back to it; without one, your last run is kept in this browser. If a live run on the demo company fails part-way, because the AI model is busy for example, a recording of the same job takes over from that step, and the screen says so.</P>
+            <Aside title="Your own company comes later, and it is optional">
+              To rehearse an agent in your own company you create an account and upload one file that describes it. Chapter 8 explains the file. Nothing in the path above needs it.
+            </Aside>
           </Chapter>
 
           {/* ---------- 7 ---------- */}
@@ -456,10 +463,10 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
 
           {/* ---------- 8 ---------- */}
           <Chapter id="workspace-file" n={8} title="The workspace file" shown={show('workspace-file')}>
-            <P>The app ships empty: no company, no records. Everything a run works on comes from one file you upload, called a <strong>workspace file</strong>. It describes the company the agent will work in.</P>
+            <P>The demo company is built in, so you need no file to try the app. To rehearse an agent in <em>your own</em> company, you describe that company in one file, called a <strong>workspace file</strong>, and upload it to your account.</P>
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <DemoFileLink primary big label="Download the demo file" />
-              <span className="max-w-md text-sm text-muted">A complete example: {EXAMPLE.company}, with {EXAMPLE.toolsInCompany} tools, 554 sample records and four ready-made jobs. Upload it unchanged to try the app.</span>
+              <span className="max-w-md text-sm text-muted">A complete example: {EXAMPLE.company}, with {EXAMPLE.toolsInCompany} tools, 554 sample records and four ready-made jobs. It is the built-in demo company as a file: the model to copy when you write your own.</span>
             </div>
 
             <h3 className="font-display mt-8 text-2xl font-bold">What is inside</h3>
@@ -512,16 +519,16 @@ export function Guide({ signedIn }: { signedIn: boolean }) {
               {GLOSSARY.map((g) => (
                 <div key={g.term}><dt className="font-semibold">{g.term}</dt><dd className="text-muted">{g.meaning}</dd></div>
               ))}
-              <div><dt className="font-semibold">Workspace</dt><dd className="text-muted">One company as the app knows it: its systems, tools, people and sample records, from the file you uploaded.</dd></div>
-              <div><dt className="font-semibold">Sandbox</dt><dd className="text-muted">A private copy of your sample records where the test happens. Nothing done there reaches a real system.</dd></div>
+              <div><dt className="font-semibold">Workspace</dt><dd className="text-muted">One company as the app knows it: its systems, tools, people and sample records. The demo company is one; a file you upload is another.</dd></div>
+              <div><dt className="font-semibold">Sandbox</dt><dd className="text-muted">A private copy of the sample records where the test happens. Nothing done there reaches a real system.</dd></div>
             </dl>
 
             <div className="mt-8 rounded-xl border-2 border-accent/40 bg-accent-soft/50 p-5">
               <h3 className="font-display text-2xl font-bold">You are ready</h3>
-              <p className="mt-1 max-w-2xl text-[15px]">Download the demo file, upload it, and run the Refund Agent job. Ten minutes from now you will have a signed badge and will have seen every step in this guide happen for real.</p>
+              <p className="mt-1 max-w-2xl text-[15px]">Open the demo company and run the Refund Agent job. A few minutes from now you will have a signed badge and will have seen every step in this guide happen for real. No account is needed.</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <Link href={home} onClick={finish} className={linkButton(true, true)}>{homeLabel} →</Link>
-                <DemoFileLink big />
+                <Link href="/try" onClick={finish} className={linkButton(true, true)}>Try it now, no account →</Link>
+                {signedIn ? <Link href="/dashboard" onClick={finish} className={linkButton(false, true)}>Go to your dashboard</Link> : <Link href="/sign-up" onClick={finish} className={linkButton(false, true)}>Create an account</Link>}
               </div>
             </div>
           </Chapter>

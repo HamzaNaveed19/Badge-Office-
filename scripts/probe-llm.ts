@@ -55,6 +55,19 @@ async function main(): Promise<void> {
     line('Plain call', false, short(err));
   }
 
+  // The smaller model for the short steps, when one is named: it must answer on the same key.
+  if (llm.fastModel) {
+    try {
+      const t = Date.now();
+      const data = await client.chat.completions.create({ model: llm.fastModel, temperature: 0.2, max_tokens: 300, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] });
+      line(`Fast model (${llm.fastModel})`, true, `${Date.now() - t} ms; reply "${(data.choices[0]?.message?.content ?? '').trim().slice(0, 40)}"`);
+    } catch (err) {
+      line(`Fast model (${llm.fastModel})`, false, `${short(err)}. Leave LITELLM_MODEL_FAST empty until this passes: every step then uses ${llm.model}.`);
+    }
+  } else {
+    line('Fast model', 'skip', 'LITELLM_MODEL_FAST is not set, so every step uses the main model');
+  }
+
   try {
     const res = await client.chat.completions.create({ ...base, ...extra, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: 'Reply with one JSON object only.' }, { role: 'user', content: 'Return {"ok": true, "sum": 2 + 3 as a number}' }] });
     const parsed = JSON.parse(res.choices[0]?.message?.content ?? '') as { sum?: number };

@@ -9,6 +9,11 @@ export interface AppConfig {
     baseUrl?: string;
     apiKey?: string;
     model?: string;
+    /**
+     * A smaller, cheaper model on the same key for the short steps (lanes, owners, test cases).
+     * Unset: every step uses `model`.
+     */
+    fastModel?: string;
     /** Other models on the same key, tried when the main one is rate-limited. */
     fallbackModels: string[];
     reasoningEffort?: string;
@@ -24,6 +29,8 @@ export interface AppConfig {
   supabase: { url?: string; publishableKey?: string };
   /** Public address of this app, used in links inside sign-up and password-reset emails. */
   appUrl: string;
+  /** Public address of the source code, shown as a link when set. */
+  repoUrl?: string;
   /** Runs one signed-in user may start in 24 hours. */
   runsPerUserPerDay: number;
   /**
@@ -44,6 +51,14 @@ export interface AppConfig {
   maxCallsPerRun: number;
   runsPerIpPerHour: number;
   ticketSecret: string;
+  /** False when RUN_TICKET_SECRET is not set and the secret was made up for this process. */
+  ticketSecretSet: boolean;
+  /**
+   * True on a host that runs the app as several short-lived instances. There a
+   * made-up secret differs from instance to instance, so a run's tickets would
+   * stop verifying part way through.
+   */
+  serverless: boolean;
   economy: boolean;
   version: string;
 }
@@ -65,6 +80,7 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
       baseUrl: text(env.LITELLM_BASE_URL),
       apiKey: text(env.LITELLM_API_KEY),
       model: text(env.LITELLM_MODEL),
+      fastModel: text(env.LITELLM_MODEL_FAST),
       fallbackModels: (env.LITELLM_FALLBACK_MODELS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
       reasoningEffort: text(env.LLM_REASONING_EFFORT),
       jsonMode: on(env.USE_JSON_MODE, false),
@@ -74,6 +90,8 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     },
     supabase: { url: text(env.SUPABASE_URL)?.replace(/\/+$/, ''), publishableKey: text(env.SUPABASE_PUBLISHABLE_KEY) },
     appUrl: (text(env.APP_URL) ?? 'http://localhost:3000').replace(/\/+$/, ''),
+    // Only an https address is ever shown as a link.
+    repoUrl: /^https:\/\/[^\s"'<>]+$/.test(text(env.REPO_URL) ?? '') ? text(env.REPO_URL) : undefined,
     runsPerUserPerDay: int(env.MAX_RUNS_PER_USER_PER_DAY, 5, 1, 1000),
     guest: {
       enabled: on(env.GUEST_MODE, true),
@@ -87,6 +105,8 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     // Judges may share one office address, so this is generous; the per-browser and per-day caps do the fine work.
     runsPerIpPerHour: int(env.RATE_LIMIT_RUNS_PER_IP_PER_HOUR, 20, 1, 1000),
     ticketSecret: secret ?? devSecret!,
+    ticketSecretSet: !!secret,
+    serverless: !!(text(env.VERCEL) || text(env.AWS_LAMBDA_FUNCTION_NAME) || text(env.NETLIFY)),
     economy: on(env.ECONOMY_MODE, false),
     version: '0.1.0',
   };
@@ -102,6 +122,17 @@ export function hasModelAccess(config: AppConfig): boolean {
   return config.provider === 'mock' || !!(config.llm.baseUrl && config.llm.apiKey && config.llm.model);
 }
 
+/**
+ * Why this deployment cannot be trusted to finish a live run, in words, or
+ * undefined when it can. A run's tickets are signed with RUN_TICKET_SECRET; on
+ * a host with several instances a missing secret means each instance signs
+ * with its own, and a run fails as soon as two of them have handled it.
+ */
+export function misconfigured(config: AppConfig): string | undefined {
+  if (config.serverless && !config.ticketSecretSet) return 'This deployment is missing RUN_TICKET_SECRET, so a live run could not be trusted to finish. Set it to a long random value and redeploy.';
+  return undefined;
+}
+
 export function liveEnabled(config: AppConfig): boolean {
-  return config.liveMode && hasModelAccess(config);
+  return config.liveMode && hasModelAccess(config) && !misconfigured(config);
 }

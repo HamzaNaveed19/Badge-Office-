@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { BadgeSchema, verifyBadgeHash } from '../badge/schema';
 import { parseToolList } from '../catalog/import';
-import { hasModelAccess, type AppConfig } from '../config';
+import { hasModelAccess, misconfigured, type AppConfig } from '../config';
 import { MAX_STACK_CHARS, findSecret, screenText } from '../guard/input-screen';
 import { RunRateLimiter } from '../guard/rate-limit';
 import { CallBudget, TICKET_TTL_MS, issueTicket, newRunId, verifyTicket, type TicketPayload } from '../guard/ticket';
@@ -30,10 +30,36 @@ import { PROMPT_VERSIONS } from './versions';
  * the workspace it works on is read through the caller's own session.
  */
 
+/**
+ * One line per run start and per agent step, for the host's logs. It carries
+ * what an operator needs to see that the app is healthy and what it is
+ * spending: which step, which model, how long, how many tokens, how it ended.
+ * It never carries a job description, a record, a name or a key.
+ */
+export interface ServerLogLine {
+  at: 'run_start' | 'agent_step';
+  run?: string;
+  /** The agent route of a step, or the kind of run that started. */
+  step: string;
+  guest: boolean;
+  ok: boolean;
+  /** The error code when it was refused or failed. */
+  code?: string;
+  model?: string;
+  modelCalls?: number;
+  ms: number;
+  waitedMs?: number;
+  tokensIn?: number;
+  tokensOut?: number;
+  degraded?: boolean;
+}
+
 export interface ServerDeps {
   config: AppConfig;
   provider: LlmProvider;
   now?: () => number;
+  /** Where the log lines go. Left out, nothing is logged. */
+  log?: (line: ServerLogLine) => void;
 }
 
 export interface HttpResult<T> {
@@ -113,6 +139,9 @@ export class BadgeOfficeServer {
     const { config } = this.deps;
     if (!config.liveMode) throw new Refusal('LIVE_DISABLED', 'Runs are switched off on this deployment for now. Please try again later.');
     if (!hasModelAccess(config)) throw new Refusal('LIVE_DISABLED', 'No AI model key is configured on the server, so runs cannot start.');
+    // Better to refuse at the start, where the recording takes over, than to fail half way through a run.
+    const wrong = misconfigured(config);
+    if (wrong) throw new Refusal('LIVE_DISABLED', wrong);
   }
 
   /** The caller's workspace, checked for use in a run. */
@@ -133,6 +162,21 @@ export class BadgeOfficeServer {
    * limit and live mode, and return signed run tickets. No model call.
    */
   async start(body: unknown, caller: Caller): Promise<HttpResult<{ ok: true; output: StartOutput } | { ok: false; error: ApiError }>> {
+    const began = this.now();
+    const result = await this.startRun(body, caller);
+    this.deps.log?.({
+      at: 'run_start',
+      ...(result.body.ok ? { run: result.body.output.runId } : {}),
+      step: (body as { setup?: unknown } | null)?.setup === true ? 'setup' : 'run',
+      guest: !!caller.session.guest,
+      ok: result.body.ok,
+      ...(result.body.ok ? { model: result.body.output.model } : { code: result.body.error.code }),
+      ms: this.now() - began,
+    });
+    return result;
+  }
+
+  private async startRun(body: unknown, caller: Caller): Promise<HttpResult<{ ok: true; output: StartOutput } | { ok: false; error: ApiError }>> {
     const refuse = (code: ErrorCode, message: string, retryable = false) => ({ status: STATUS[code], body: { ok: false as const, error: { code, message, retryable } } });
     const { session } = caller;
     try {
@@ -194,6 +238,31 @@ export class BadgeOfficeServer {
 
   /** POST /api/agents/<route>: one agent step. */
   async agent(route: string, body: unknown, caller: Caller): Promise<HttpResult<AgentResponse<unknown>>> {
+    const began = this.now();
+    const result = await this.agentStep(route, body, caller);
+    if (this.deps.log) {
+      const b = result.body;
+      // Only values this server knows the shape of go into the log: never a string the caller chose freely.
+      const runId = (body as { runId?: unknown } | null)?.runId;
+      this.deps.log({
+        at: 'agent_step',
+        ...(typeof runId === 'string' && /^run_[0-9a-f]{8,32}$/.test(runId) ? { run: runId } : {}),
+        step: (ROUTES as readonly string[]).includes(route) ? route : 'unknown',
+        guest: !!caller.session.guest,
+        ok: b.ok,
+        ...(b.error ? { code: b.error.code } : {}),
+        ...(b.meta?.model ? { model: b.meta.model } : {}),
+        ...(b.meta ? { modelCalls: b.meta.modelCalls } : {}),
+        ms: this.now() - began,
+        ...(b.meta?.waitedMs ? { waitedMs: b.meta.waitedMs } : {}),
+        ...(b.usage ? { tokensIn: b.usage.prompt, tokensOut: b.usage.completion } : {}),
+        ...(b.degraded ? { degraded: true } : {}),
+      });
+    }
+    return result;
+  }
+
+  private async agentStep(route: string, body: unknown, caller: Caller): Promise<HttpResult<AgentResponse<unknown>>> {
     if (!(ROUTES as readonly string[]).includes(route)) return this.fail('BAD_REQUEST', 'Unknown agent route.', false);
     const envelope = EnvelopeSchema.safeParse(body);
     if (!envelope.success) return this.fail('BAD_REQUEST', 'The request must contain exactly ticket, runId and input.', false);
@@ -328,6 +397,8 @@ export class BadgeOfficeServer {
     const base = { version: config.version, liveMode: config.liveMode };
     if (!config.liveMode) return { ...base, ok: true, modelReachable: false, status: 'live_off', detail: 'Runs are switched off on this deployment.' };
     if (!hasModelAccess(config)) return { ...base, ok: true, modelReachable: false, status: 'live_unavailable', detail: 'No AI model key is configured.' };
+    const wrong = misconfigured(config);
+    if (wrong) return { ...base, ok: false, modelReachable: false, status: 'live_unavailable', detail: wrong, model: provider.model() };
     const ping = await provider.ping();
     return { ...base, ok: true, modelReachable: ping.ok, status: ping.ok ? 'live' : 'live_unavailable', ...(ping.ok ? {} : { detail: ping.detail ?? 'The AI model could not be reached.' }), model: provider.model() };
   }

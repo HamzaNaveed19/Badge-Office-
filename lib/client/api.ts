@@ -87,11 +87,16 @@ export const api = {
   async getWorkspace(id: string, signal?: AbortSignal): Promise<WorkspaceDetail> {
     return (await call<{ workspace: WorkspaceDetail }>('GET', `/api/workspaces/${enc(id)}`, undefined, signal)).workspace;
   },
-  /** Upload a workspace file. A file that fails the checks throws an ApiFailure whose `errors` lists each problem. */
-  async createWorkspace(input: { file: unknown; name?: string; source?: WorkspaceSource; confirmed?: string[] }): Promise<{ workspace: WorkspaceSummary; warnings: string[] }> {
+  /**
+   * Upload a workspace file. `madeUp` is the person's confirmation that it holds only made-up or public
+   * data; the server stores nothing without it. A file that fails the checks throws an ApiFailure whose
+   * `errors` lists each problem.
+   */
+  async createWorkspace(input: { file: unknown; madeUp: true; name?: string; source?: WorkspaceSource; confirmed?: string[] }): Promise<{ workspace: WorkspaceSummary; warnings: string[] }> {
     return call<{ workspace: WorkspaceSummary; warnings: string[] }>('POST', '/api/workspaces', input);
   },
-  async updateWorkspace(id: string, patch: { name?: string; file?: unknown; confirmed?: string[] }): Promise<{ workspace: WorkspaceSummary; warnings: string[] }> {
+  /** Replacing the file needs the same confirmation as an upload. */
+  async updateWorkspace(id: string, patch: { name?: string; file?: unknown; madeUp?: true; confirmed?: string[] }): Promise<{ workspace: WorkspaceSummary; warnings: string[] }> {
     return call<{ workspace: WorkspaceSummary; warnings: string[] }>('PATCH', `/api/workspaces/${enc(id)}`, patch);
   },
   async deleteWorkspace(id: string): Promise<void> {

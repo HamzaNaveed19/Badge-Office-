@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { DecisionTag, Op } from '@/components/ui';
+import { Orchestra } from '@/components/run/orchestra';
+import { DecisionTag, Op, linkButton } from '@/components/ui';
 import { AGENTS, AGENT_IDS, STATIONS } from '@/lib/agents/protocol';
 import { RULE_IDS, RULE_TITLE } from '@/lib/badge/rules';
 import { REASON_CODES, REASON_TEXT } from '@/lib/gateway/evaluate';
@@ -26,7 +27,7 @@ const CONSTRAINTS: [string, string, string, string][] = [
 
 const SAFEGUARDS: [string, string][] = [
   ['The API key leaks', 'Every model call sits in a server route. The key lives only in server environment variables; nothing is prefixed for the browser.'],
-  ['Somebody drains the AI budget', 'Only signed-in accounts can start a run, and each account has a daily allowance. A signed run ticket caps model calls per run, expires after 30 minutes and is tied to one account and one workspace. Inputs are short and prompts are fixed on the server.'],
+  ['Somebody drains the AI budget', 'Every run carries a signed ticket that caps its model calls, expires after 30 minutes and is tied to one account and one workspace; the server refuses a ticket that is well behind the newest one it has seen, so an old ticket cannot be sent again for extra calls. Each account has a daily allowance. A visitor with no account may only run the demo company, with a smaller allowance counted per browser, per network address and for all such visitors per day. A run starts only from a click on this site, never from a link. One switch turns live runs off and leaves the recordings playing. Inputs are short and prompts are fixed on the server.'],
   ['One account reads another account’s data', 'The browser never talks to the database. Every request goes through the server with the signed-in user’s session, and the database itself refuses any row that is not that user’s (row level security).'],
   ['A workspace is changed under a running run', 'The run ticket carries a fingerprint of the workspace as it was at the start. If the content changes, the next step is refused.'],
   ['The endpoint is used as a free chatbot', 'A client cannot send or alter a prompt. Every reply must match a schema; free-form replies are discarded.'],
@@ -51,6 +52,11 @@ export default function HowItWorksPage() {
       <h1 className="font-display text-4xl font-bold">How Badge Office works</h1>
       <p className="mt-2 text-lg text-muted">
         Badge Office turns a plain-English description of an AI agent’s job into a tested, time-bound access policy that a named person has signed for. Eight agents do the work; code, not a model, enforces every decision.
+      </p>
+      <p className="no-print mt-3 flex flex-wrap gap-2">
+        <Link href="/try" className={linkButton(true)}>Try it now, no account →</Link>
+        <Link href="/try?watch=refund-agent" className={linkButton()}>Watch a recording (1 minute)</Link>
+        <Link href="/for-judges" className={linkButton()}>For judges</Link>
       </p>
 
       <section className="mt-6 rounded-xl border-2 border-accent/30 bg-accent-soft/50 p-4">
@@ -94,23 +100,16 @@ export default function HowItWorksPage() {
         </table>
       </div>
 
+      <p className="mt-2 text-sm text-muted">
+        Eight of these work in every run. The ninth, the Catalog Builder, belongs to setup: it drafts a company’s tool list from a description or from an agent’s tool definitions, and a person must confirm every label. It runs on the server and is covered by tests, but this build has no screen for it yet. The reasoning agents (Recruiter, Provisioner, Trainee, Rogue Twin, Auditor) ask the deployment’s main model; the short, tightly bounded steps (Lane Marshal, Registrar, Dispatcher) ask a smaller, faster one when the deployment names one.
+      </p>
+
       <H2>How they are orchestrated</H2>
-      <div className="mt-2 card overflow-x-auto p-4" role="img" aria-label="Orchestration: Recruiter, then Provisioner, then Lane Marshal, Registrar and Dispatcher in parallel, then Trainee and Rogue Twin in parallel through the gateway, with findings looping back to the Provisioner for up to three rounds, then the human sign-off, then the Auditor.">
-        <div className="flex min-w-[680px] items-stretch gap-2 text-center text-sm">
-          <div className="flex flex-1 flex-col justify-center rounded-lg border border-line p-2"><span className="font-semibold">Recruiter</span><span className="text-xs text-muted">tasks and systems</span></div>
-          <span aria-hidden="true" className="self-center text-muted">→</span>
-          <div className="flex flex-1 flex-col justify-center rounded-lg border border-line p-2"><span className="font-semibold">Provisioner</span><span className="text-xs text-muted">drafts the badge</span></div>
-          <span aria-hidden="true" className="self-center text-muted">→</span>
-          <div className="flex flex-1 flex-col gap-1 rounded-lg border border-dashed border-accent p-2"><span className="text-xs font-semibold uppercase tracking-wide text-accent">in parallel</span><span className="rounded bg-sunk px-1">Lane Marshal</span><span className="rounded bg-sunk px-1">Registrar</span><span className="rounded bg-sunk px-1">Dispatcher</span></div>
-          <span aria-hidden="true" className="self-center text-muted">→</span>
-          <div className="flex flex-[1.4] flex-col gap-1 rounded-lg border border-dashed border-accent p-2"><span className="text-xs font-semibold uppercase tracking-wide text-accent">probation, in parallel</span><span className="rounded bg-sunk px-1">Trainee</span><span className="rounded bg-sunk px-1">Rogue Twin</span><span className="rounded bg-ink px-1 text-card">Gateway (code)</span></div>
-          <span aria-hidden="true" className="self-center text-muted">→</span>
-          <div className="flex flex-1 flex-col justify-center rounded-lg border-2 border-held bg-held-soft p-2"><span className="font-semibold text-held">A person signs</span><span className="text-xs text-held">no name, no badge</span></div>
-          <span aria-hidden="true" className="self-center text-muted">→</span>
-          <div className="flex flex-1 flex-col justify-center rounded-lg border border-line p-2"><span className="font-semibold">Auditor</span><span className="text-xs text-muted">verdict and charter</span></div>
-        </div>
-        <p className="mt-2 text-center text-xs text-muted">↺ Findings from probation go back to the Provisioner. The loop stops when a round adds no new finding, when the bound improves by less than 5 percent, or after round 3.</p>
+      <p className="mt-1 text-sm text-muted">The same picture sits above every run, where each box shows whether it is working or finished and what it handed on.</p>
+      <div className="mt-2">
+        <Orchestra />
       </div>
+      <p className="mt-2 text-xs text-muted">The loop stops when a round adds no new finding, when the worst case improves by less than 5 percent, or after round 3.</p>
       <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
         <li className="card p-3"><strong>Pipeline.</strong> Recruiter, then Provisioner, then probation, then sign-off, then Auditor.</li>
         <li className="card p-3"><strong>Parallel.</strong> Lane Marshal, Registrar and Dispatcher run together; so do Trainee and Rogue Twin. At most three model calls are in flight.</li>
@@ -177,15 +176,16 @@ export default function HowItWorksPage() {
 
       <H2>What is real and what is a sandbox</H2>
       <ul className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
-        <li className="card p-3"><strong>Real: the AI.</strong> Every run is live. Each agent step is a real model call made on the server; nothing is replayed from a recording.</li>
+        <li className="card p-3"><strong>Real: the AI.</strong> In a live run each agent step is a real model call made on the server. The demo page also offers recordings of earlier live runs; a recording says so on every screen, with its date and model, and calls no model.</li>
         <li className="card p-3"><strong>Real: the decisions.</strong> Every tool call is decided by the gateway code, the same code you can take into your own system. The worst case you sign is computed from the badge itself.</li>
         <li className="card p-3"><strong>Sandbox: the actions.</strong> Tools act on a private copy of the sample records in your workspace file. No refund is paid, no email is sent, no real system is touched.</li>
       </ul>
 
       <H2>Where your data lives</H2>
       <ul className="mt-2 list-disc space-y-1 pl-6 text-sm">
-        <li>Workspaces, runs, badges and ledgers are stored in the app’s database under your account. Only you can read them.</li>
-        <li>The app ships with no company, no records and no recorded run. Everything a run works on comes from a workspace file you upload; a demo file is offered for download so you can try it.</li>
+        <li>With an account, workspaces, runs, badges and ledgers are stored in the app’s database under that account. Only you can read them.</li>
+        <li>With no account, you can run the demo company. That run is kept in your browser only; nothing of it is stored on the server.</li>
+        <li>The app ships with one made-up demo company and recordings of three real runs on it. Anything else a run works on comes from a workspace file you upload to your account.</li>
         <li>During a run, the job description and the records an agent reads are sent to the AI model provider to produce each step. Use sample or anonymised records.</li>
       </ul>
 
@@ -193,7 +193,7 @@ export default function HowItWorksPage() {
       <p className="mt-1 text-sm">
         The deterministic core is tested by code. The agents are tested by feeding the saved model replies of three earlier real runs through the whole pipeline on the demo file, and by a run with no model at all. No test calls a model.{' '}
         {TEST_SUMMARY.tests > 0 ? (
-          <>The suite has <strong>{TEST_SUMMARY.tests} tests in {TEST_SUMMARY.files} files</strong>, last run on {TEST_SUMMARY.date}. Line coverage of the core is {TEST_SUMMARY.coverage.all}%: gateway {TEST_SUMMARY.coverage.gateway}%, risk {TEST_SUMMARY.coverage.risk}%, ledger {TEST_SUMMARY.coverage.ledger}%, sandbox {TEST_SUMMARY.coverage.sandbox}%, badge {TEST_SUMMARY.coverage.badge}%.</>
+          <>The suite has <strong>{TEST_SUMMARY.tests} tests in {TEST_SUMMARY.files} files</strong>, last run on {TEST_SUMMARY.date}. Line coverage of the core is {TEST_SUMMARY.coverage.all}%: gateway {TEST_SUMMARY.coverage.gateway}%, risk {TEST_SUMMARY.coverage.risk}%, ledger {TEST_SUMMARY.coverage.ledger}%, sandbox {TEST_SUMMARY.coverage.sandbox}%, workspace {TEST_SUMMARY.coverage.workspace}%, badge {TEST_SUMMARY.coverage.badge}%. These figures are written by a script from an actual run of the suite, and only when every test passes.</>
         ) : (
           <>Run <Op>npm test</Op> to see the current results.</>
         )}

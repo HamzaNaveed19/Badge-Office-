@@ -2,6 +2,8 @@
 
 Badge Office keeps accounts, workspaces, runs and signed badges in Supabase (Postgres plus its sign-in service).
 
+**The database is optional.** A visitor with no account runs the built-in demo company, and that path never touches the database: it works with Supabase unset, unreachable or paused. The database is for people who want to keep their runs and upload a file describing their own company.
+
 Three rules shape everything in this folder:
 
 - **The browser never talks to Supabase.** Every read and write goes through this app's own routes. The session lives in an HttpOnly cookie.
@@ -37,8 +39,11 @@ Useful local addresses: Studio (browse tables and users) at http://127.0.0.1:543
 | `runs` | One onboarding run with its whole state and ledger | Owner: everything |
 | `badges` | One signed badge in the registry | Owner: everything |
 | `run_starts` | One run a user started; counted for the daily allowance | Owner: read, insert. Nobody can change or delete a row |
+| `guest_run_days` | One day, and how many live runs visitors with no account started on it | Nobody reads or writes it directly. The anonymous role may call two functions: `guest_runs_on(day)` and `guest_run_started(day)` |
 
 `delete_my_account()` removes the calling user; every table cascades from the user.
+
+`guest_run_days` (migration `20261129000000_guest_runs.sql`) holds a date and a number, nothing about any visitor. It makes the daily cap on no-account runs the same on every server instance. If the table is missing or the database does not answer, the app counts in memory instead and says so once in its log; the demo keeps working.
 
 ## Checks
 
@@ -53,7 +58,7 @@ The script creates throwaway accounts, deletes them again, and refuses to run ag
 ## Moving to a cloud project
 
 1. Create a project at supabase.com.
-2. Apply the schema: `npx supabase link --project-ref <ref>` then `npx supabase db push`, or paste the migration file into the SQL editor.
+2. Apply the schema: `npx supabase link --project-ref <ref>` then `npx supabase db push`, or paste both migration files into the SQL editor, in date order.
 3. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (Project Settings, API) where the app runs. Use the publishable key. The secret and service-role keys are not used and must not be set.
 4. Set `APP_URL` to the app's public address, for example `https://badges.example.com`. With an `https` address the session cookie is marked Secure.
 5. Authentication, URL Configuration: set Site URL to the same address and add `<APP_URL>/auth/confirm` to the redirect URLs.

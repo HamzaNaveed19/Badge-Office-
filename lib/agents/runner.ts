@@ -4,6 +4,7 @@ import { sha256Hex } from '../ledger/hash';
 import { summarize, type LedgerDraft } from '../ledger/ledger';
 import { parseReply } from '../llm/json';
 import type { LlmProvider } from '../llm/provider';
+import { AGENT_TIER } from './models';
 import { AGENTS, type AgentId, type CallMeta } from './protocol';
 
 /**
@@ -89,7 +90,7 @@ export async function runAgent<T>(def: AgentDef<T>, user: string, ctx: AgentCtx,
       break;
     }
     ctx.budget.spend();
-    const reply = await ctx.provider.complete({ agent: def.id, system: def.system, user, maxTokens: def.maxTokens, temperature: 0.2, repair, signal: ctx.signal });
+    const reply = await ctx.provider.complete({ agent: def.id, tier: AGENT_TIER[def.id], system: def.system, user, maxTokens: def.maxTokens, temperature: 0.2, repair, signal: ctx.signal });
     ctx.usage.prompt += reply.usage.prompt;
     ctx.usage.completion += reply.usage.completion;
     ctx.meta.modelCalls += 1;

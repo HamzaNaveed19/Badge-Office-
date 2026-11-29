@@ -161,7 +161,7 @@ async function main(): Promise<void> {
 
   try {
     const file = JSON.parse(readFileSync(DEMO_FILE, 'utf8')) as unknown;
-    const uploaded = await call('POST', '/api/workspaces', { file });
+    const uploaded = await call('POST', '/api/workspaces', { file, madeUp: true });
     const summary = uploaded.json?.workspace as { id: string; companyName: string; hasRecords: boolean; jobs: { id: string }[] } | undefined;
     check('the demo workspace file uploads and passes the checks', (uploaded.status === 200 || uploaded.status === 201) && !!summary?.id && summary.hasRecords, `status ${uploaded.status}${summary ? `, ${summary.companyName}, ${summary.jobs.length} jobs` : ''}`);
     if (!summary?.id) return;

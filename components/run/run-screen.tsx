@@ -2,26 +2,30 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AGENTS, DEMO_WORKSPACE_ID, STATIONS, type AgentId, type StationId } from '@/lib/agents/protocol';
 import { APPETITE_IDS, STATUS_LABEL, type AppetiteId } from '@/lib/badge/schema';
 import { api, ApiFailure, signInUrl } from '@/lib/client/api';
 import { loadDemoWorkspace } from '@/lib/client/demo';
+import { loadRecording } from '@/lib/client/recordings';
 import { loadGuestRun, loadPendingJob, savePendingJob } from '@/lib/client/storage';
 import { currentBadge, type RunState } from '@/lib/orchestrator/state';
+import { takeOverPlan } from '@/lib/replay/fallback';
+import { hasRecording } from '@/lib/replay/recording';
 import { APPETITE_LABEL } from '@/lib/risk/appetite';
 import { CHAPTERS } from '@/lib/ui/plain';
 import { parseWorkspaceFile } from '@/lib/workspace/schema';
 import { StatusPill } from '../site/status-pill';
-import { Button, cx, DecisionTag, Notice, SectionTitle } from '../ui';
+import { Button, cx, DecisionTag, Notice, SectionTitle, shortDate } from '../ui';
 import { useStoredChoice } from '../use-hydrated';
-import { RunCatalogContext } from './catalog-context';
+import { RunCatalogContext, RunRecordedContext } from './catalog-context';
 import { LedgerDrawer } from './ledger-drawer';
 import { JobPanel, ProvisioningPanel } from './panels';
 import { ProbationPanel } from './probation';
 import { ResultView } from './result';
 import { SignoffPanel } from './signoff';
-import { AgentStrip, Narrator, SimpleRun } from './simple';
+import { Orchestra } from './orchestra';
+import { Narrator, SimpleRun } from './simple';
 import { Roster, Stepper, StepList } from './stepper';
 import { useRun, type SaveStatus } from './use-run';
 
@@ -97,7 +101,7 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
   const query = useSearchParams().toString();
   const router = useRouter();
   const run = useRun();
-  const { state, pace, start, restore, showEmpty } = run;
+  const { state, pace, start, startRecording, restore, showEmpty, recorded } = run;
   const [mode, setMode] = useStoredChoice<ViewMode>('badge-office:view', 'simple', VIEW_MODES);
   const [picked, setPicked] = useState<{ view: View; station: number; phase: string } | undefined>();
   const [agent, setAgent] = useState<AgentId | undefined>();
@@ -107,6 +111,28 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
   // Do what the address asks for: show a saved run, or start a new one on a workspace.
   // The work waits one tick, so a development double-mount never starts two runs.
   const startedFor = useRef<string | undefined>(undefined);
+
+  /**
+   * A live run on the demo company that could not start, or stopped part way,
+   * hands over to the recording of the same job, from the step it reached. The
+   * visitor still ends on a finished result, and the banner says what happened.
+   * A job with no recording keeps its failure notice.
+   */
+  const takeOver = useCallback(
+    (jobId: string | undefined, final: RunState) => {
+      if (!hasRecording(jobId)) return;
+      Promise.all([loadRecording(jobId), loadDemoWorkspace()])
+        .then(([recording, workspace]) => {
+          const want = `watch=${jobId}`;
+          startedFor.current = want;
+          window.history.replaceState(null, '', `/try?${want}`);
+          startRecording(recording, workspace.catalog, takeOverPlan(final));
+        })
+        .catch(() => undefined); // The recording could not be loaded: the live run's own notice stays.
+    },
+    [startRecording],
+  );
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       // Already handled this address: a re-run of this effect must not start again.
@@ -119,6 +145,17 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
 
       const work = async () => {
         if (guest) {
+          // A recording costs nothing to play, so the address may ask for one.
+          const watch = params.get('watch');
+          if (watch) {
+            if (!hasRecording(watch)) {
+              setProblem('There is no recording of that job. Pick a job to run instead.');
+              return;
+            }
+            const [recording, workspace] = await Promise.all([loadRecording(watch), loadDemoWorkspace()]);
+            startRecording(recording, workspace.catalog, { stepMode: params.get('step') === '1' });
+            return;
+          }
           // A guest's run starts only from a job queued by a click in this tab, never from the address.
           const queued = loadPendingJob();
           const pending = queued && queued.workspaceId === DEMO_WORKSPACE_ID && (queued.jobId || queued.jobText) ? queued : undefined;
@@ -132,7 +169,18 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
           // Used once: a reload of this page must not start the job again.
           savePendingJob(undefined);
           const workspace = await loadDemoWorkspace();
-          start({ workspaceId: DEMO_WORKSPACE_ID, workspace, jobId: pending.jobId, jobText: pending.jobText, appetite: isAppetite(pending.appetite) ? pending.appetite : 'balanced', stepMode: !!pending.stepMode, guest: true });
+          start({
+            workspaceId: DEMO_WORKSPACE_ID,
+            workspace,
+            jobId: pending.jobId,
+            jobText: pending.jobText,
+            appetite: isAppetite(pending.appetite) ? pending.appetite : 'balanced',
+            stepMode: !!pending.stepMode,
+            guest: true,
+            onEnd: (final) => {
+              if (final.phase === 'failed') takeOver(pending.jobId, final);
+            },
+          });
           return;
         }
         if (runId) {
@@ -175,30 +223,31 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
       });
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [guest, query, router, start, restore, showEmpty]);
+  }, [guest, query, router, start, startRecording, takeOver, restore, showEmpty]);
 
   const done = state.phase === 'done';
   const active = state.phase === 'running' || state.phase === 'awaiting_review' || state.phase === 'awaiting_signature';
   const simple = mode === 'simple';
 
   // Once a run has an id, the address names that run. A reload then shows the saved run instead of starting a new one.
+  // A recording keeps its own address: reloading it simply plays it again.
   useEffect(() => {
-    if (!state.runId || !active) return;
+    if (!state.runId || !active || recorded) return;
     const want = guest ? GUEST_LAST : `id=${state.runId}`;
     if (startedFor.current === want) return;
     startedFor.current = want;
     window.history.replaceState(null, '', `${guest ? '/try' : '/run'}?${want}`);
-  }, [guest, state.runId, active]);
+  }, [guest, state.runId, active, recorded]);
 
   // A live run is driven from this tab: closing or reloading it ends the run, so ask first.
   useEffect(() => {
-    if (!active) return;
+    if (!active || recorded) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [active]);
+  }, [active, recorded]);
 
   // In the Simple view, bring the chapter that is happening now into sight.
   useEffect(() => {
@@ -239,6 +288,7 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
 
   return (
     <RunCatalogContext.Provider value={run.catalog}>
+     <RunRecordedContext.Provider value={recorded}>
       <div className="space-y-3">
         <div className="no-print space-y-3">
           {!simple ? (
@@ -249,11 +299,11 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <h1 className="font-display text-2xl font-bold leading-tight">{state.jobName ?? state.jobSpec?.agentName ?? 'Custom job'}</h1>
-            {active ? <StatusPill override="live" /> : null}
+            {recorded ? <StatusPill override="recording" /> : active ? <StatusPill override="live" /> : null}
             <span className="text-sm text-muted">{state.companyName}</span>
             {!simple && state.round ? <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold">Round {state.round} of at most 3</span> : null}
             {!simple ? <span className="rounded-full border border-line px-2.5 py-0.5 text-xs">Appetite: {APPETITE_LABEL[state.appetite]}</span> : null}
-            <span className="rounded-full border border-line px-2.5 py-0.5 font-mono text-xs" title="How many times the AI model has been called in this run, out of the most a run may use">{state.usage.calls}/{state.usage.maxCalls} model calls</span>
+            <span className="rounded-full border border-line px-2.5 py-0.5 font-mono text-xs" title={recorded ? 'How many times the AI model was called in the run that was recorded, out of the most a run may use' : 'How many times the AI model has been called in this run, out of the most a run may use'}>{state.usage.calls}/{state.usage.maxCalls} model calls{recorded ? ' when recorded' : ''}</span>
             {saveText ? <span className={cx('text-xs', run.saveStatus === 'error' ? 'text-denied' : 'text-muted')} role="status">{saveText}</span> : null}
             <span className="ml-auto flex flex-wrap items-center gap-2">
               <ModeToggle mode={mode} onChange={(m) => { setAgent(undefined); setMode(m); }} />
@@ -263,10 +313,29 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
             </span>
           </div>
 
-          {active ? (
+          {recorded ? (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-masked/40 bg-masked-soft px-3 py-2 text-sm" role="note">
+              <span>
+                <strong>This is a recording.</strong> It replays a real run of this job, made on {shortDate(recorded.at)} with the model {recorded.model}. That run took {Math.round(recorded.durationMs / 1000)} seconds; the waits for the model are shortened here. No AI model is being called now. The name you sign with is your own.
+              </span>
+              <span className="flex flex-wrap items-center gap-3">
+                {active ? (
+                  <>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5">
+                      <input type="checkbox" checked={pace.stepMode} onChange={(e) => run.setStepMode(e.target.checked)} className="h-4 w-4" />
+                      Stop after each step
+                    </label>
+                    <Button size="sm" onClick={() => run.setPaused(!run.paused)} aria-pressed={run.paused}>{run.paused ? 'Resume' : 'Pause'}</Button>
+                  </>
+                ) : null}
+                {guest ? <Link href="/try" className="font-semibold underline">Run it live instead</Link> : null}
+              </span>
+            </div>
+          ) : active ? (
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-line bg-card px-3 py-2 text-sm">
               <span className="text-muted">
                 <strong className="text-ink">This is a live run.</strong> Each step waits for a real AI model, so the whole run usually takes two to four minutes. Keep this tab open.
+                {guest && hasRecording(state.jobId) ? <> Short on time? <Link href={`/try?watch=${state.jobId}`} className="font-semibold text-accent underline">Watch the recording of this job instead (about a minute)</Link>.</> : null}
               </span>
               <label className="inline-flex cursor-pointer items-center gap-1.5">
                 <input type="checkbox" checked={pace.stepMode} onChange={(e) => run.setStepMode(e.target.checked)} className="h-4 w-4" />
@@ -283,7 +352,7 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
             </Notice>
           ) : null}
 
-          {guest && !active ? (
+          {guest && !active && !recorded ? (
             <p className="text-sm text-muted">
               You are on the demo company with no account, so this run is kept in this browser only. <Link href="/sign-up" className="font-semibold text-accent underline">Create an account</Link> to keep runs and badges, and to bring your own company.
             </p>
@@ -292,7 +361,10 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
           {state.phase === 'failed' ? (
             <Notice tone="error" role="alert">
               <p><strong>The run stopped before the end.</strong> {state.error?.message ?? state.endReason}</p>
-              <p className="mt-1">Everything up to this point is kept and stays viewable. <Link href={again} className="font-semibold underline">Start a new run</Link> when you are ready.</p>
+              <p className="mt-1">
+                Everything up to this point is kept and stays viewable. <Link href={again} className="font-semibold underline">Start a new run</Link> when you are ready
+                {guest && !hasRecording(state.jobId) ? <>, or <Link href="/try?watch=refund-agent" className="font-semibold underline">watch a recorded run of the Refund Agent</Link> to see a whole run now</> : null}.
+              </p>
             </Notice>
           ) : null}
           {state.phase === 'stopped' ? <Notice tone="warn" role="status">{state.endReason ?? 'The run was stopped.'} <Link href={again} className="font-semibold underline">Start another</Link>.</Notice> : null}
@@ -303,7 +375,7 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
           {simple ? (
             <>
               <Narrator state={state} pace={pace} onContinue={run.continueRun} />
-              <AgentStrip state={state} onPick={(id) => { setAgent(id); setMode('detailed'); }} />
+              <Orchestra state={state} onPick={(id) => { setAgent(id); setMode('detailed'); }} />
             </>
           ) : (
             <Stepper state={state} view={view} onView={(v) => { setAgent(undefined); setPicked({ view: v, station: state.station, phase: state.phase }); }} />
@@ -340,6 +412,7 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
 
         <LedgerDrawer ledger={state.ledger} runId={state.runId} open={ledgerOpen} onClose={() => setLedgerOpen(false)} />
       </div>
+     </RunRecordedContext.Provider>
     </RunCatalogContext.Provider>
   );
 }

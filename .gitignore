@@ -13,3 +13,8 @@ npm-debug.log*
 Thumbs.db
 tmp/
 .playwright-mcp/
+# The private planning document. The public specification is docs/SPEC.md.
+docs/Badge Office SRS and Implementation Plan.md
+# Local settings of coding assistants.
+.claude/
+.cursor/

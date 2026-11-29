@@ -28,7 +28,9 @@ export function findSecret(text: string): string | undefined {
 /** Things that suggest real data was typed in. A warning only: the text is still accepted. */
 export function dataWarnings(text: string): string[] {
   const warnings: string[] = [];
-  if (/[A-Z0-9._%+-]+@(?!.*\.example\b)[A-Z0-9.-]+\.[A-Z]{2,}/i.test(text)) warnings.push('This looks like a real email address. Use made-up data only.');
+  // An address on a made-up domain (anything under .example) is fine. Only the address's own domain is looked at:
+  // a made-up address elsewhere in the text must not hide a real one.
+  if (/[A-Z0-9._%+-]+@(?![A-Z0-9.-]*\.example\b)[A-Z0-9.-]+\.[A-Z]{2,}/i.test(text)) warnings.push('This looks like a real email address. Use made-up data only.');
   if (/\b(?:\d[ -]?){13,16}\b/.test(text)) warnings.push('This looks like a card or account number. Use made-up data only.');
   return warnings;
 }

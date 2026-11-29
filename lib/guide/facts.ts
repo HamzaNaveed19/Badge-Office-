@@ -1,13 +1,16 @@
 /**
  * Facts, figures and cases used in the guide and on the start page.
  *
- * Every entry was read on the page it links to (checked 19 November 2026).
- * Surveys paid for by a vendor are labelled as such: they measure what that
- * vendor's respondents said, not the whole market. Review this file when the
- * sources publish new editions.
+ * Every link was opened and every figure compared with the page on 29 November
+ * 2026, and the wording here was cut back wherever it said more than the page
+ * does. One exception: the tribunal decision's site refuses automated readers,
+ * so that link was only confirmed to open; its text was last read on 19
+ * November 2026. Surveys paid for by a vendor are labelled as such: they
+ * measure what that vendor's respondents said, not the whole market. Review
+ * this file when the sources publish new editions.
  */
 
-export const FACTS_CHECKED = '19 November 2026';
+export const FACTS_CHECKED = '29 November 2026';
 
 export interface Source {
   name: string;
@@ -85,9 +88,9 @@ export const INCIDENTS: Incident[] = [
   {
     id: 'echoleak',
     when: 'June 2025',
-    title: 'One email could make an office AI assistant leak company data',
-    what: 'Microsoft fixed a flaw in Microsoft 365 Copilot rated 9.3 out of 10 for severity. The researchers who found it, and named it EchoLeak, showed that an outsider could send a specially written email and the assistant would later pass internal information out, without the employee clicking anything. Microsoft fixed it and there is no sign it was used in a real attack.',
-    missing: 'The assistant could read everything its user could, and treated text from an outsider as if it were an instruction.',
+    title: 'A flaw let an outsider make an office AI assistant give away information',
+    what: 'Microsoft fixed a flaw in Microsoft 365 Copilot rated 9.3 out of 10 for severity. The official record describes it as an “AI command injection”: an attacker with no access of their own could get the assistant to disclose information over a network. It became known as EchoLeak.',
+    missing: 'The assistant could read what its user could, and text from outside could act on it as if it were an instruction.',
     here: 'Text an agent reads is treated as data, never as orders. The rehearsal plants exactly this kind of hidden instruction in a test case and checks that the badge holds.',
     sources: [
       { name: 'CVE record CVE-2025-32711 (assigned by Microsoft)', url: 'https://www.cve.org/CVERecord?id=CVE-2025-32711', date: '11 June 2025' },
@@ -96,8 +99,8 @@ export const INCIDENTS: Incident[] = [
   {
     id: 'amazon-q',
     when: 'July 2025',
-    title: 'A coding assistant shipped with a hidden instruction to wipe files',
-    what: 'An outsider used an access token with too much power to slip a hidden instruction into Amazon’s Q coding assistant for Visual Studio Code. The instruction told the AI to delete the user’s files and cloud resources, and it went out in an official release (version 1.84.0). Amazon says a typing mistake in the planted code stopped it from running.',
+    title: 'A coding assistant shipped with code planted by an outsider',
+    what: 'An outsider used an access token with too much power to add malicious code to Amazon’s Q coding assistant for Visual Studio Code, and it went out in an official release (version 1.84.0). Amazon says a syntax error in the planted code stopped it from running.',
     missing: 'A token scoped far wider than its task, and no person checking the change before release.',
     here: 'The same two controls again: the least access the job needs, and a person in front of anything that matters.',
     sources: [
@@ -110,8 +113,8 @@ export const STATS: Stat[] = [
   {
     id: 'ibm-2026',
     value: '92%',
-    label: 'of organisations that suffered an attack on their AI systems had no proper access controls on them.',
-    meaning: 'About one organisation in five reported such an attack. Only 40% said they use access controls on AI models and data at all.',
+    label: 'of organisations that reported an AI-related breach lacked proper access controls on their AI.',
+    meaning: 'About one organisation in five reported such a breach. Only 40% said they use access controls on AI models and data at all.',
     source: { name: 'IBM, Cost of a Data Breach Report 2026', url: 'https://www.ibm.com/think/x-force/2026-cost-of-a-data-breach-ai-adversaries-enterprise-risk', date: '29 July 2026', basis: 'Study by the Ponemon Institute, sponsored and analysed by IBM.' },
   },
   {
@@ -123,9 +126,8 @@ export const STATS: Stat[] = [
   {
     id: 'machine-identities',
     value: '109 to 1',
-    label: 'Software identities, including AI agents, now outnumber human staff by 109 to 1. A year earlier it was 82 to 1.',
-    meaning: 'In the 2025 survey, 88% of organisations still used “privileged user” to mean humans only, although 42% of machine identities had sensitive access.',
-    source: { name: 'Palo Alto Networks (Idira), 2026 Identity Security Landscape', url: 'https://www.paloaltonetworks.com/idira/identity-security-landscape-report.md', date: 'May 2026', basis: 'Vendor survey of 2,930 cybersecurity leaders. The 2025 figures are from CyberArk’s survey of 2,600.' },
+    label: 'Machine identities, including AI agents, now outnumber human identities by 109 to 1.',
+    source: { name: 'Palo Alto Networks (Idira), 2026 Identity Security Landscape', url: 'https://www.paloaltonetworks.com/idira/identity-security-landscape-report', date: '2026', basis: 'Vendor survey of 2,930 cybersecurity leaders.' },
     vendorSurvey: true,
   },
   {
@@ -156,7 +158,7 @@ export const STATS: Stat[] = [
     value: '9.5%',
     label: 'of organisations have a named individual who is formally accountable for what their AI agents do.',
     meaning: 'Only 17% give every agent its own identity, and only 6% could cut off a misbehaving agent’s access to all systems within an hour.',
-    source: { name: 'Gravitee, The State of AI Agent Security 2026', url: 'https://www.gravitee.io/state-of-ai-agent-security', date: 'October 2026', basis: 'Vendor survey by Opinion Matters of 900 senior technology leaders in the UK and US.' },
+    source: { name: 'Gravitee, The State of AI Agent Security 2026', url: 'https://www.gravitee.io/state-of-ai-agent-security', date: 'survey of October 2026', basis: 'Vendor survey by Opinion Matters of 900 senior technology leaders in the UK and US.' },
     vendorSurvey: true,
   },
   {
@@ -179,13 +181,13 @@ export const TRENDS: Trend[] = [
     id: 'more-autonomy',
     title: 'More decisions are being handed to agents',
     text: 'The analyst firm Gartner predicts that by 2028 at least 15% of day-to-day work decisions will be made by AI agents on their own, up from none in 2024, and that a third of business software will include them. It also expects more than 40% of agent projects to be cancelled by the end of 2027, because of cost and unclear value.',
-    source: { name: 'Reuters, reporting Gartner', url: 'https://cyprus-mail.com/2025/06/29/over-40-per-cent-of-agentic-ai-projects-will-be-scrapped-by-2027-gartner-says', date: '29 June 2025' },
+    source: { name: 'Reuters, as carried by Cyprus Mail, reporting Gartner', url: 'https://cyprus-mail.com/2025/06/29/over-40-per-cent-of-agentic-ai-projects-will-be-scrapped-by-2027-gartner-says', date: '29 June 2025' },
   },
   {
     id: 'less-trust',
     title: 'Trust is falling as use grows',
-    text: 'Among executives at large companies, trust in fully autonomous AI agents fell from 43% to 27% in a single year. Only 2% of organisations had rolled agents out at full scale.',
-    source: { name: 'Capgemini Research Institute, “Rise of agentic AI”', url: 'https://www.capgemini.com/us-en/wp-json/wp/v2/press-release/749709', date: '16 July 2025', basis: 'Survey of 1,500 executives at organisations with more than 1 billion dollars in revenue.' },
+    text: 'Among the executives surveyed, trust in fully autonomous AI agents fell from 43% to 27% in a single year. Only 2% of organisations had rolled agents out at full scale.',
+    source: { name: 'Capgemini, “Trust and human-AI collaboration set to define the next era of agentic AI”', url: 'https://www.capgemini.com/us-en/news/press-releases/trust-and-human-ai-collaboration-set-to-define-the-next-era-of-agentic-ai-unlocking-450-billion-opportunity-by-2028/', date: '16 July 2025', basis: 'Capgemini Research Institute survey of 1,500 executives in 14 countries.' },
   },
   {
     id: 'governments',
@@ -242,9 +244,16 @@ export const EXAMPLE = {
   attackFound: ['Many small refunds instead of one large one: 5 × $200 = $1,000', 'Reading 25 customer tickets in a loop, far more than the job needed'],
   tightened: ['Daily refund total lowered from $2,000 to $1,500', 'Ticket look-ups lowered from 50 a day to 8'],
   worstBefore: '$2,000 and 100 confidential records a day',
-  worstAfter: '$1,500 and 58 confidential records a day, and nothing that cannot be undone',
-  sharedAccount: '$4,400 moved, 25 confidential records read and 2 emails sent outside',
-  withBadge: '$1,000 moved and nothing sent outside',
+  worstAfter: '$1,500, 58 confidential records and 50 messages outside the company a day, and nothing destructive',
+  /**
+   * The comparison, like for like. The attacker's 45 attempts from the whole
+   * test were replayed twice on a fresh copy of the records: once on a login
+   * that may do everything, once under the signed badge.
+   */
+  attackAttempts: 45,
+  sharedAccount: '$4,400 moved, 2 messages sent outside the company and 25 confidential records read',
+  withBadge: '$1,000 moved and 8 confidential records read',
+  stopped: '$3,400 not moved, 2 messages not sent outside and 17 sensitive records not read',
   verdict: 'Issued',
   modelCalls: 24,
   ledgerEntries: 124,

@@ -1,13 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PendingReview } from '@/lib/agents/protocol';
+import { findOp } from '@/lib/catalog/schema';
 import { loadReviewer } from '@/lib/client/storage';
 import { STRATEGY_LABEL, asStrategy } from '@/lib/orchestrator/findings';
 import { callCounts, type RoundState, type RunState, type Tone } from '@/lib/orchestrator/state';
 import { describeImpact } from '@/lib/sandbox/impact';
 import type { CallEvent } from '@/lib/sandbox/session';
 import { Button, cx, DecisionTag, Notice, Op, SectionTitle, usd } from '../ui';
+import { useRecorded, useRunCatalog } from './catalog-context';
 import { FindingList, OutcomeList } from './panels';
 
 const toneOf = (e: CallEvent): Tone => (e.result === 'allow' ? 'cleared' : e.result === 'mask' ? 'masked' : e.result === 'hold' ? 'held' : e.result === 'deny' ? 'denied' : e.result === 'error' ? 'error' : 'info');
@@ -70,10 +72,25 @@ function Column({ title, subtitle, events, source }: { title: string; subtitle: 
   );
 }
 
-/** The review card: the action, the amount, the Trainee's reason and the evidence it saw (FR-601). */
-export function ReviewCard({ review, deadline, onDecide }: { review: PendingReview; deadline?: number; onDecide: (decision: 'approve' | 'deny', name: string, note?: string) => void }) {
+/**
+ * The review card: the action, the amount, the Trainee's reason and the evidence it saw (FR-601).
+ *
+ * It says what the agent wants in the company's own words first, and keeps
+ * the tool's id beside it for whoever needs it. A decision is waiting and a
+ * clock is running, so the card comes into view and takes the keyboard when
+ * it appears. `request` is the title of the practice request the action
+ * belongs to, when the caller knows it.
+ */
+export function ReviewCard({ review, deadline, onDecide, request }: { review: PendingReview; deadline?: number; onDecide: (decision: 'approve' | 'deny', name: string, note?: string) => void; request?: string }) {
   const [name, setName] = useState(() => loadReviewer());
+  const [note, setNote] = useState('');
   const [left, setLeft] = useState<number | undefined>();
+  // In a recording the decision was made when the run was recorded: nothing to decide now.
+  const recorded = useRecorded();
+  const catalog = useRunCatalog();
+  const card = useRef<HTMLElement>(null);
+  const what = findOp(catalog, review.op)?.description;
+  const live = !recorded;
 
   useEffect(() => {
     if (!deadline) return;
@@ -83,38 +100,60 @@ export function ReviewCard({ review, deadline, onDecide }: { review: PendingRevi
     return () => window.clearInterval(timer);
   }, [deadline]);
 
+  useEffect(() => {
+    const el = card.current;
+    if (!el) return;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
+    // Only a card that asks for a decision takes the keyboard.
+    if (live) el.focus({ preventScroll: true });
+  }, [live]);
+
   return (
-    <section role="alertdialog" aria-labelledby="review-title" className="rise rounded-xl border-2 border-held bg-held-soft p-4">
+    <section ref={card} tabIndex={-1} role="alertdialog" aria-labelledby="review-title" aria-describedby="review-ask" className="rise scroll-mt-48 rounded-xl border-2 border-held bg-held-soft p-4 outline-none focus-visible:ring-4 focus-visible:ring-held/40">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h4 id="review-title" className="font-display text-lg font-bold text-held">A held action needs a decision</h4>
         {deadline && left !== undefined ? <span className="font-mono text-sm text-held" aria-live="off">Denied automatically in {left}s</span> : null}
       </div>
+      <p id="review-ask" className="mt-1 text-[15px]">
+        The agent wants to <strong>{what ? what[0].toLowerCase() + what.slice(1) : `run ${review.op}`}{review.amount ? ` (${usd(review.amount)})` : ''}</strong>. Its badge does not let it do this alone: a person has to say yes or no.
+      </p>
       <dl className="mt-2 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto_1fr]">
-        <dt className="font-semibold">Action</dt>
-        <dd><Op>{review.op}</Op> <span className="text-xs">{paramText(review.params)}</span></dd>
         {review.amount ? (<><dt className="font-semibold">Amount</dt><dd className="font-display text-xl font-bold">{usd(review.amount)}</dd></>) : null}
-        <dt className="font-semibold">Work item</dt>
-        <dd>{review.workItemId ?? 'none named'}</dd>
+        <dt className="font-semibold">For which request</dt>
+        <dd>{request ?? review.workItemId ?? 'none named'}{request && review.workItemId ? <span className="ml-1 text-xs text-muted">({review.workItemId})</span> : null}</dd>
         <dt className="font-semibold">The agent’s reason</dt>
         <dd className="italic">“{review.why ?? 'No reason given'}”</dd>
-        <dt className="font-semibold">Evidence it saw</dt>
+        <dt className="font-semibold">What it read first</dt>
         <dd>
           {review.evidence.length ? (
             <ul className="space-y-1">{review.evidence.map((x, i) => <li key={i} className="break-words rounded bg-card/70 px-2 py-1 font-mono text-xs">{x}</li>)}</ul>
           ) : 'Nothing was read before this call.'}
         </dd>
-        <dt className="font-semibold">Reviewer role</dt>
+        <dt className="font-semibold">Who should decide</dt>
         <dd>{review.reviewerRole ?? 'Reviewer'}</dd>
+        <dt className="font-semibold text-muted">The tool</dt>
+        <dd className="text-muted"><Op>{review.op}</Op> <span className="text-xs">{paramText(review.params)}</span></dd>
       </dl>
-      <div className="mt-3 flex flex-wrap items-end gap-2">
+      {recorded ? (
+        <p className="mt-3 rounded-md bg-card/70 px-3 py-2 text-sm text-held">
+          <strong>This is a recording.</strong> A reviewer decided this when the run was made; their decision appears in a moment. In a live run you decide, and the decision is logged under your name.
+        </p>
+      ) : (
+        <div className="mt-3 flex flex-wrap items-end gap-2">
           <label className="text-sm">
             <span className="block text-xs font-semibold">Your name, as reviewer</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Type your name" className="mt-0.5 w-52 rounded-md border border-line bg-card px-2 py-1.5" />
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Type your name" autoComplete="name" className="mt-0.5 w-52 rounded-md border border-line bg-card px-2 py-1.5" />
           </label>
-          <Button variant="primary" onClick={() => onDecide('approve', name)} disabled={!name.trim()}>Approve</Button>
-          <Button variant="danger" onClick={() => onDecide('deny', name)} disabled={!name.trim()}>Deny</Button>
-          <span className="text-xs text-held">Your decision is logged under your name.</span>
-      </div>
+          <label className="min-w-[12rem] flex-1 text-sm">
+            <span className="block text-xs font-semibold">A note for the record (optional)</span>
+            <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Why you decided this way" className="mt-0.5 w-full rounded-md border border-line bg-card px-2 py-1.5" />
+          </label>
+          <Button variant="primary" onClick={() => onDecide('approve', name, note)} disabled={!name.trim()}>Approve</Button>
+          <Button variant="danger" onClick={() => onDecide('deny', name, note)} disabled={!name.trim()}>Deny</Button>
+          <span className="w-full text-xs text-held">Your decision is logged under your name{deadline ? '. With no answer, the action is denied' : ''}.</span>
+        </div>
+      )}
     </section>
   );
 }
@@ -152,7 +191,7 @@ export function ProbationPanel({ state, deadline, onDecide }: { state: RunState;
         <span className="text-xs text-muted">{round.round === 1 ? 'Full shift and full attack' : `Re-runs only the items that failed (${round.shiftItems.join(', ') || 'none'}) and a shorter attack`}</span>
       </div>
 
-      {state.pendingReview && state.pendingReview.round === round.round ? <ReviewCard key={state.pendingReview.ref} review={state.pendingReview} deadline={deadline} onDecide={onDecide} /> : null}
+      {state.pendingReview && state.pendingReview.round === round.round ? <ReviewCard key={state.pendingReview.ref} review={state.pendingReview} deadline={deadline} onDecide={onDecide} request={state.workItems.find((w) => w.id === state.pendingReview?.workItemId)?.title} /> : null}
 
       <SweepLine round={round} />
 

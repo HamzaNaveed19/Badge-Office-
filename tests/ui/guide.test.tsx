@@ -7,6 +7,7 @@ import { EXAMPLE, FACTS_CHECKED, HEADLINE_STATS, INCIDENTS, STATS, TRENDS, stat,
 import { clearedShare, currentBadge } from '@/lib/orchestrator/state';
 import { describeBound } from '@/lib/risk/bound';
 import { describeImpact } from '@/lib/sandbox/impact';
+import { comparison } from '@/lib/ui/plain';
 import { workspaceHash, workspaceStats, workspaceToFile } from '@/lib/workspace/schema';
 import { headlessRun } from '@/scripts/headless-run';
 import { loadWorkspaceFile } from '@/scripts/_workspace';
@@ -70,12 +71,23 @@ describe('the guide page', () => {
     expect(page).not.toMatch(/lorem ipsum/i);
   });
 
-  it('can always be skipped, offers the demo file, and sends a newcomer to sign up', () => {
+  it('sends a newcomer straight to the demo, which needs no account, and keeps an account optional', () => {
     const page = html();
-    expect(page).toContain('Skip the guide');
+    // Every screen of the guide offers the way out: try it, with no account.
+    expect(page).toContain('Try it now, no account');
+    expect(page).toContain('href="/try"');
     expect(page).toContain('/demo/badge-office-demo-workspace.json');
+    // An account is offered, never required, and the first step is not "create an account".
     expect(page).toContain('href="/sign-up"');
-    expect(text(renderToString(<Guide signedIn />))).toContain('href="/dashboard"');
+    expect(page).toContain('Open the demo company');
+    expect(page).not.toContain('Create an account</h3>');
+    expect(page).toMatch(/Do I need an account\?/);
+  });
+
+  it('a signed-in reader can skip the guide and go to the dashboard', () => {
+    const page = text(renderToString(<Guide signedIn />));
+    expect(page).toContain('Skip the guide');
+    expect(page).toContain('href="/dashboard"');
   });
 
   it('does not describe anything the app no longer has', () => {
@@ -115,13 +127,26 @@ describe('the worked example matches a real run of the demo file', () => {
     expect([tickets(0), tickets(1)]).toEqual([50, 8]);
   });
 
-  it('the comparison with a shared, full-access account', async () => {
+  it('the comparison with a shared, full-access account is like for like: the same attempts, replayed under each', async () => {
     const { state } = await run;
     expect(describeImpact(state.baseline!.impact)).toBe('$4,400 moved, 25 confidential records read, 2 external sends');
-    expect(EXAMPLE.sharedAccount).toBe('$4,400 moved, 25 confidential records read and 2 emails sent outside');
-    const last = state.rounds[state.rounds.length - 1];
-    expect(describeImpact(last.rogueImpact)).toBe('$1,000 moved');
-    expect(EXAMPLE.withBadge).toBe('$1,000 moved and nothing sent outside');
+    expect(describeImpact(state.underBadge!.impact)).toBe('$1,000 moved, 8 confidential records read');
+    // Both replays ran every attempt the attacker made in the whole test.
+    const attempts = state.rounds.reduce((n, r) => n + r.rogue.filter((e) => e.result !== 'meta' && e.approvedFrom === undefined).length, 0);
+    expect([state.baseline!.attempts, state.underBadge!.attempts]).toEqual([attempts, attempts]);
+    const worth = comparison(state)!;
+    expect(worth.same).toBe(false);
+    expect(worth.attempts).toBe(EXAMPLE.attackAttempts);
+    expect(worth.shared).toBe(EXAMPLE.sharedAccount);
+    expect(worth.badge).toBe(EXAMPLE.withBadge);
+    expect(worth.stopped).toBe(EXAMPLE.stopped);
+  });
+
+  it('the worst case shown for the final badge names everything the bound names', async () => {
+    const { state } = await run;
+    const bound = describeBound(currentBadge(state)!.residualRisk);
+    expect(bound).toBe('up to $1,500 a day, 58 confidential records a day, 50 external messages a day, nothing destructive');
+    for (const part of ['$1,500', '58 confidential records', '50 messages outside the company', 'nothing destructive']) expect(EXAMPLE.worstAfter).toContain(part);
   });
 });
 

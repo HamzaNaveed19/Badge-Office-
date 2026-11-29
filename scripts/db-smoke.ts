@@ -65,6 +65,24 @@ async function databaseChecks(url: string, key: string): Promise<void> {
   const anonRpc = await anon.rpc('delete_my_account');
   check('anonymous cannot call delete_my_account', !!anonRpc.error);
 
+  // ---------- the daily count of runs with no account ----------
+  // The anonymous role may call the two counting functions and nothing else about that table.
+  const today = new Date().toISOString().slice(0, 10);
+  const table = await anon.from('guest_run_days').select('*').limit(1);
+  check('anonymous cannot read the guest count table', !!table.error || rows(table) === 0);
+  const tableWrite = await anon.from('guest_run_days').insert({ day: today, runs: 1 });
+  check('anonymous cannot write the guest count table', !!tableWrite.error);
+  const before = await anon.rpc('guest_runs_on', { p_day: today });
+  check('anonymous can ask how many no-account runs started today', !before.error && typeof before.data === 'number', before.error?.message);
+  const added = await anon.rpc('guest_run_started', { p_day: today });
+  check('counting one more returns the new count', !added.error && added.data === (before.data as number) + 1, added.error?.message ?? `${String(before.data)} -> ${String(added.data)}`);
+  const after = await anon.rpc('guest_runs_on', { p_day: today });
+  check('and the count reads back', after.data === added.data);
+  const farDay = await anon.rpc('guest_run_started', { p_day: '2020-01-01' });
+  check('a day long past is refused, so the table cannot be filled with other dates', !!farDay.error);
+  const future = await anon.rpc('guest_run_started', { p_day: '2999-01-01' });
+  check('and so is a day in the future', !!future.error);
+
   // ---------- two accounts ----------
   const a = client();
   const b = client();
@@ -192,6 +210,13 @@ async function httpChecks(base: string): Promise<void> {
   check('signed out: POST /api/run/start answers 401', startOut.status === 401);
   const agentOut = await call('POST', '/api/agents/recruiter', {});
   check('signed out: POST /api/agents/recruiter answers 401 in the agent envelope', agentOut.status === 401 && Array.isArray(agentOut.json?.ledgerEntries) && agentOut.json?.ticket === '');
+  // The one thing a visitor with no account may do: the built-in demo company. A step still needs a ticket of that run.
+  const otherWs = await call('POST', '/api/run/start', { workspaceId: '00000000-0000-4000-8000-000000000000', jobId: 'refund-agent' });
+  check('signed out: a run on any workspace but the demo answers 401', otherWs.status === 401);
+  const demoSetup = await call('POST', '/api/run/start', { workspaceId: 'demo', setup: true });
+  check('signed out: the demo company gives no ticket for building a workspace', demoSetup.status === 401);
+  const demoStep = await call('POST', '/api/agents/recruiter', { ticket: 'not.a-ticket', runId: 'run_0000000000000000', input: { workspaceId: 'demo', jobText: 'x'.repeat(30) } });
+  check('signed out: a step on the demo company without a real ticket is refused', demoStep.status === 401 && (demoStep.json?.error as { code?: string } | undefined)?.code === 'TICKET_INVALID');
   const page = await call('GET', '/dashboard');
   check('signed out: /dashboard redirects to sign in', [302, 303, 307, 308].includes(page.status) && (page.res.headers.get('location') ?? '').includes('/sign-in?next=%2Fdashboard'), `status ${page.status}, location ${page.res.headers.get('location')}`);
 
@@ -207,13 +232,17 @@ async function httpChecks(base: string): Promise<void> {
   const usage = me.json?.usage as { runsToday?: number; limit?: number } | undefined;
   check('GET /api/me returns the user, profile and usage', me.status === 200 && (me.json?.user as { email?: string })?.email === email && profile?.fullName === 'Smoke Http' && usage?.runsToday === 0 && typeof usage.limit === 'number', JSON.stringify(me.json));
 
-  const foreign = await call('POST', '/api/workspaces', { file: TINY_WORKSPACE }, { Origin: 'https://evil.example' });
+  const foreign = await call('POST', '/api/workspaces', { file: TINY_WORKSPACE, madeUp: true }, { Origin: 'https://evil.example' });
   check('a write from another site is refused', foreign.status === 403);
-  const bad = await call('POST', '/api/workspaces', { file: { format: 'something-else' } });
+  const unconfirmed = await call('POST', '/api/workspaces', { file: TINY_WORKSPACE });
+  check('a valid file is refused without the made-up-data confirmation', unconfirmed.status === 400 && /made-up or public data/.test(((unconfirmed.json?.errors as string[]) ?? []).join(' ')));
+  const denied = await call('POST', '/api/workspaces', { file: TINY_WORKSPACE, madeUp: false });
+  check('and with the confirmation set to false', denied.status === 400);
+  const bad = await call('POST', '/api/workspaces', { file: { format: 'something-else' }, madeUp: true });
   check('a file in the wrong format is refused with reasons', bad.status === 400 && Array.isArray(bad.json?.errors) && (bad.json?.errors as string[]).length > 0);
-  const secret = await call('POST', '/api/workspaces', { file: { ...TINY_WORKSPACE, about: 'password = hunter2hunter2' } });
+  const secret = await call('POST', '/api/workspaces', { file: { ...TINY_WORKSPACE, about: 'password = hunter2hunter2' }, madeUp: true });
   check('a file containing a secret is refused', secret.status === 400 && /password/.test(((secret.json?.errors as string[]) ?? []).join(' ')));
-  const created = await call('POST', '/api/workspaces', { file: TINY_WORKSPACE });
+  const created = await call('POST', '/api/workspaces', { file: TINY_WORKSPACE, madeUp: true });
   const ws = created.json?.workspace as { id?: string; hasRecords?: boolean; stats?: { tools?: number } } | undefined;
   check('POST /api/workspaces stores a valid file', created.status === 201 && !!ws?.id && ws.hasRecords === true && ws.stats?.tools === 1, JSON.stringify(created.json));
   const list = await call('GET', '/api/workspaces');

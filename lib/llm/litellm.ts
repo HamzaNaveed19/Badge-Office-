@@ -1,7 +1,7 @@
 import OpenAI from 'openai';
 import type { AppConfig } from '../config';
 import { parseRetryAfter, sleep, TokenLimiter } from './limiter';
-import { estimateTokens, LlmError, toMessages, type LlmProvider, type LlmReply, type LlmRequest } from './provider';
+import { estimateTokens, LlmError, toMessages, type LlmProvider, type LlmReply, type LlmRequest, type ModelTier } from './provider';
 
 /**
  * LiteLLM through the openai package (SRS section 7). Works against any
@@ -12,6 +12,17 @@ const MAX_RATE_RETRIES = 4;
 const MAX_WAIT_MS = 100_000;
 
 type Outcome = { kind: 'error'; error: LlmError } | { kind: 'retry' } | { kind: 'reply'; text: string };
+
+/**
+ * The models a call may go to, in order of preference. A fast step asks the
+ * fast model first and falls back to the main one, so a deployment that has no
+ * fast model, or whose fast model is busy, still completes the step.
+ */
+export function modelsFor(cfg: Pick<AppConfig['llm'], 'model' | 'fastModel' | 'fallbackModels'>, tier: ModelTier = 'strong'): string[] {
+  const main = cfg.model ?? 'unset';
+  const ordered = tier === 'fast' && cfg.fastModel ? [cfg.fastModel, main, ...cfg.fallbackModels] : [main, ...cfg.fallbackModels];
+  return [...new Set(ordered)];
+}
 
 export class LiteLlmProvider implements LlmProvider {
   readonly name = 'litellm';
@@ -35,10 +46,15 @@ export class LiteLlmProvider implements LlmProvider {
     return this.cfg.apiKey ? message.split(this.cfg.apiKey).join('[redacted]') : message;
   }
 
-  /** The main model unless it must wait noticeably longer than another on the same key. */
-  private pick(need: number): { model: string; wait: number } | undefined {
+  /** The model a fast step asks first, when the deployment has one. */
+  fastModel(): string | undefined {
+    return this.cfg.fastModel;
+  }
+
+  /** The preferred model for this tier, unless it must wait noticeably longer than another on the same key. */
+  private pick(need: number, tier: ModelTier): { model: string; wait: number } | undefined {
     const now = Date.now();
-    const models = [this.model(), ...this.cfg.fallbackModels].filter((m) => (this.exhausted.get(m) ?? 0) <= now);
+    const models = modelsFor(this.cfg, tier).filter((m) => (this.exhausted.get(m) ?? 0) <= now);
     if (models.length === 0) return undefined;
     const waits = models.map((model) => ({ model, wait: this.limiter.waitFor(model, need) }));
     if (waits[0].wait <= 4_000) return waits[0];
@@ -101,8 +117,9 @@ export class LiteLlmProvider implements LlmProvider {
     let rateRetries = 0;
     let waitedMs = 0;
 
+    const tier = request.tier ?? 'strong';
     for (;;) {
-      const picked = this.pick(need);
+      const picked = this.pick(need, tier);
       if (!picked) throw new LlmError('LLM_BUDGET_EXCEEDED', "The key's budget or daily limit is used up", false);
       const { model, wait } = picked;
       if (wait > 0) {
@@ -133,7 +150,7 @@ export class LiteLlmProvider implements LlmProvider {
         if (outcome.kind === 'retry') continue;
         if (outcome.kind === 'reply') return { text: outcome.text, model, usage: { prompt: 0, completion: 0 }, latencyMs: Date.now() - started, waitedMs, finishReason: 'invalid_json' };
         // One model out of budget is not the whole key: set it aside and let pick() try the others.
-        if (outcome.error.code === 'LLM_BUDGET_EXCEEDED' && outcome.error.retryAfterMs && [this.model(), ...this.cfg.fallbackModels].length > 1) {
+        if (outcome.error.code === 'LLM_BUDGET_EXCEEDED' && outcome.error.retryAfterMs && modelsFor(this.cfg, tier).length > 1) {
           this.exhausted.set(model, Date.now() + Math.min(outcome.error.retryAfterMs, 6 * 3_600_000));
           continue;
         }

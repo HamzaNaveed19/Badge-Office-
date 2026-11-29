@@ -243,6 +243,8 @@ export interface HealthOutput {
   status: 'live' | 'live_off' | 'live_unavailable';
   detail?: string;
   model?: string;
+  /** The smaller model the short steps ask first, when the deployment names one. */
+  fastModel?: string;
   version: string;
   /** Added by the health route. */
   database?: 'ok' | 'unreachable' | 'not_configured';

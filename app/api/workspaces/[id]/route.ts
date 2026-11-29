@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { fail, ok, readJson, withUser } from '@/lib/db/http';
 import { deleteWorkspace, getWorkspaceRow, toWorkspaceDetail, updateWorkspace } from '@/lib/db/repo';
-import { ConfirmedSchema, NameSchema, WORKSPACE_BODY_BYTES, checkWorkspaceFile } from '@/lib/db/workspace-input';
+import { ConfirmedSchema, MADE_UP_MISSING, NameSchema, WORKSPACE_BODY_BYTES, checkWorkspaceFile } from '@/lib/db/workspace-input';
 import { parseWorkspaceFile } from '@/lib/workspace/schema';
 
 export const runtime = 'nodejs';
@@ -12,6 +12,8 @@ type Context = { params: Promise<{ id: string }> };
 const PatchSchema = z.strictObject({
   name: NameSchema.optional(),
   file: z.unknown().optional(),
+  /** Required with `file`: the uploader's confirmation that it holds only made-up or public data. */
+  madeUp: z.boolean().optional(),
   confirmed: ConfirmedSchema.optional(),
 });
 
@@ -43,6 +45,7 @@ export async function PATCH(request: Request, context: Context): Promise<Respons
     let next;
     let warnings: string[] = current.ok ? current.warnings : [];
     if (input.data.file !== undefined) {
+      if (input.data.madeUp !== true) return fail('BAD_REQUEST', 'The file was not accepted.', { errors: [MADE_UP_MISSING] });
       const checked = checkWorkspaceFile(input.data.file);
       if (!checked.ok) return fail(checked.tooLarge ? 'TOO_LARGE' : 'BAD_REQUEST', 'The file was not accepted.', { errors: checked.errors });
       next = checked.workspace;

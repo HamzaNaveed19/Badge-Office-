@@ -50,7 +50,7 @@ async function runTool(call: ToolCall, ctx: Context) {
 | Input | Where it comes from |
 | --- | --- |
 | `badge` | The policy file downloaded from Badge Office (`badge-<id>.json`) |
-| `catalog` | The company catalog the badge was designed against: operation ids, class, sensitivity and parameters |
+| `catalog` | The company catalog the badge was designed against: operation ids, class, sensitivity and parameters. Download it from the result of a run, under "What happens on Monday?": "Download the tool list the gateway needs". It is already in the shape `createGateway` reads |
 | `call.workItemId` and `workItem.linkedRecords` | Your agent's current task and the records that belong to it. Row scope and per-item limits depend on these |
 | `workItem.ownerContacts` | Addresses of the people the linked records belong to, for `recipientScope: 'record_owner'` |
 

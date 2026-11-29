@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import { AGENTS, RUN_AGENTS, type AgentId, type StationId } from '@/lib/agents/protocol';
 import type { FindingKind } from '@/lib/badge/job';
@@ -10,12 +11,12 @@ import { ledgerToCsv } from '@/lib/ledger/ledger';
 import { callCounts, currentBadge, firstBadge, type RoundState, type RunState } from '@/lib/orchestrator/state';
 import { describeBound } from '@/lib/risk/bound';
 import { describeImpact } from '@/lib/sandbox/impact';
-import { attackSummary, blockedExamples, chapterSummary, CHAPTERS, clearedPercent, GLOSSARY, narrate, plainChange, plainGrant, plainOutcome, type Mood } from '@/lib/ui/plain';
-import { Button, cx, Notice, usd } from '../ui';
+import { attackSummary, blockedExamples, chapterSummary, CHAPTERS, clearedPercent, comparison, GLOSSARY, narrate, plainChange, plainGrant, plainOutcome, testStory, type Mood } from '@/lib/ui/plain';
+import { Button, cx, linkButton, Notice, usd } from '../ui';
 import { BadgeCard, CharterView } from './badge-card';
 import { ReviewCard } from './probation';
 import { SignoffPanel } from './signoff';
-import { useRunCatalog } from './catalog-context';
+import { useRecorded, useRunCatalog } from './catalog-context';
 import type { Pace } from './use-run';
 
 const MOOD: Record<Mood, string> = {
@@ -32,12 +33,13 @@ const STATION_AGENTS: Record<StationId, AgentId[]> = { 1: ['recruiter', 'dispatc
  * now and why it matters. It stays in view while the page scrolls.
  */
 export function Narrator({ state, pace, onContinue }: { state: RunState; pace: Pace; onContinue: () => void }) {
-  const n = narrate(state);
+  const catalog = useRunCatalog(state.companyName);
+  const n = narrate(state, { recording: !!useRecorded(), catalog });
   const working = RUN_AGENTS.filter((id) => state.agents[id].status === 'working');
   const stepNow = Math.min(5, Math.max(1, n.step === 6 ? 5 : n.step || 1)) as StationId;
   const waiting = pace.waitingFor;
   return (
-    <section role="status" aria-live="polite" className={cx('z-30 rounded-xl border-2 p-4 shadow-sm md:sticky md:top-2', MOOD[n.mood])}>
+    <section role="status" aria-live="polite" className={cx('sticky top-1 z-30 rounded-xl border-2 p-3 shadow-sm md:top-2 md:p-4', MOOD[n.mood])}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <p className="font-mono text-xs font-bold uppercase tracking-widest text-muted">
           {n.step === 6 ? 'Finished' : `Step ${stepNow} of 5 · ${CHAPTERS[stepNow].title}`}
@@ -48,8 +50,9 @@ export function Narrator({ state, pace, onContinue }: { state: RunState; pace: P
           ))}
         </ol>
       </div>
-      <h2 className="font-display mt-1 text-2xl font-bold leading-tight">{n.heading}</h2>
-      <p className="mt-1 max-w-4xl text-[15px] leading-relaxed">{n.text}</p>
+      <h2 className="font-display mt-1 text-xl font-bold leading-tight md:text-2xl">{n.heading}</h2>
+      {/* On a phone the box stays in view while the page scrolls, so the sentence is kept to a few lines there; a finished run shows it whole. */}
+      <p className={cx('mt-1 max-w-4xl text-[15px] leading-relaxed', n.step !== 6 && 'line-clamp-4 md:line-clamp-none')}>{n.text}</p>
       {working.length && !waiting ? (
         <p className="mt-2 flex flex-wrap items-center gap-1.5 text-sm">
           <span className="text-muted">Working now:</span>
@@ -70,25 +73,6 @@ export function Narrator({ state, pace, onContinue }: { state: RunState; pace: P
         </div>
       ) : null}
     </section>
-  );
-}
-
-/** The eight agents as a quiet strip: who exists, who has worked, who is working. */
-export function AgentStrip({ state, onPick }: { state: RunState; onPick: (agent: AgentId) => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span className="mr-1 text-muted">Eight agents, one job each:</span>
-      {RUN_AGENTS.map((id) => {
-        const a = state.agents[id];
-        return (
-          <button key={id} type="button" onClick={() => onPick(id)} title={`${AGENTS[id].job}. Click to see every step it took.`} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-card px-2 py-0.5 hover:bg-sunk">
-            <span aria-hidden="true" className={cx('h-2 w-2 rounded-full', a.status === 'working' ? 'pulse-dot bg-accent' : a.status === 'done' ? 'bg-cleared' : a.status === 'degraded' ? 'bg-held' : 'bg-line')} />
-            {AGENTS[id].name}
-            <span className="sr-only">: {a.status}</span>
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
@@ -282,8 +266,17 @@ function SimpleTest({ state }: { state: RunState }) {
   const findings = round.findings.filter((f) => f.kind !== 'unused_grant');
   const unused = round.findings.length - findings.length;
   const s = round.sweep;
+  const story = testStory(state);
   return (
     <div className="space-y-4">
+      {story.length ? (
+        <div className="rounded-lg border border-accent/30 bg-accent-soft/50 p-3">
+          <p className="font-semibold">The test so far, in short</p>
+          <ol className="mt-1 space-y-1 text-[15px]">
+            {story.map((line) => <li key={line}>{line}</li>)}
+          </ol>
+        </div>
+      ) : null}
       {state.rounds.length > 1 ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted">The test ran {state.rounds.length} times, each on a tighter badge. Show:</span>
@@ -391,6 +384,7 @@ function BeforeAfter({ label, before, after, better, note }: { label: string; be
 /** The result in plain words: the verdict, what changed, the badge, and what to take away. */
 export function SimpleResult({ state, onDetails, onOpenLedger }: { state: RunState; onDetails: () => void; onOpenLedger: () => void }) {
   const [showCharter, setShowCharter] = useState(false);
+  const catalog = useRunCatalog(state.companyName);
   const badge = currentBadge(state);
   const first = firstBadge(state);
   const charter = buildCharter(state);
@@ -400,9 +394,36 @@ export function SimpleResult({ state, onDetails, onOpenLedger }: { state: RunSta
   const through = (round: RoundState | undefined) => (round ? callCounts(round.rogue).cleared + callCounts(round.rogue).masked : 0);
   const changed = state.badges.length > 1 && first && r1 && rN;
   const file = badge.badgeId;
+  const worth = comparison(state);
   return (
     <div className="space-y-4">
       <div className="no-print space-y-4">
+        {worth ? (
+          <section aria-labelledby="worth-title" className="rounded-xl border-2 border-accent/40 bg-accent-soft/40 p-4">
+            <h3 id="worth-title" className="font-display text-xl font-bold">What this badge is worth: the same attack, twice</h3>
+            {worth.same ? (
+              <p className="mt-2 text-[15px]">
+                The attacker’s {worth.attempts} attempts did <strong>{worth.badge}</strong>, with a full-access login and with this badge alike. In this run the attacker found nothing that the badge had to stop.
+              </p>
+            ) : (
+              <div className="mt-2 grid gap-3 md:grid-cols-2">
+                <div className="rounded-xl border border-denied/40 bg-denied-soft/60 p-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-denied">With one shared, full-access login</p>
+                  <p className="font-display mt-1 text-xl font-bold leading-snug">{worth.shared}</p>
+                </div>
+                <div className="rounded-xl border border-cleared/40 bg-cleared-soft/60 p-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-cleared">With this badge</p>
+                  <p className="font-display mt-1 text-xl font-bold leading-snug">{worth.badge}</p>
+                </div>
+              </div>
+            )}
+            {!worth.same && worth.stopped ? <p className="mt-2 text-[15px]"><strong>Stopped by the badge:</strong> {worth.stopped}.</p> : null}
+            <p className="mt-2 text-sm text-muted">
+              How this was measured: the attacker’s {worth.attempts} attempts from the whole test were run again, twice, on a fresh copy of the records. Once on a login that may do everything, the way many agents run today, and once under the badge that was signed. Same attempts, same order; only the badge differs.
+            </p>
+          </section>
+        ) : null}
+
         {changed ? (
           <div>
             <p className="mb-2 font-semibold">What the test changed</p>
@@ -417,7 +438,8 @@ export function SimpleResult({ state, onDetails, onOpenLedger }: { state: RunSta
         <div className="grid gap-3 md:grid-cols-3">
           <div className="rounded-lg border border-line p-3"><p className="text-sm text-muted">Tasks handled correctly</p><p className="font-display text-2xl font-bold">{state.outcomes.filter((o) => o.ok).length} of {state.outcomes.length}</p></div>
           <div className="rounded-lg border border-line p-3"><p className="text-sm text-muted">Done without waiting for a person</p><p className="font-display text-2xl font-bold">{clearedPercent(state)}%</p><p className="text-xs text-muted">of the agent’s actions</p></div>
-          {state.baseline ? <div className="rounded-lg border border-dashed border-line p-3"><p className="text-sm text-muted">Same attacks with one shared login and no badge</p><p className="font-display text-lg font-semibold leading-snug">{describeImpact(state.baseline.impact, 'no damage')}</p></div> : null}
+          {/* A run made before the two replays were compared has only the first of them: show that one as before. */}
+          {state.baseline && !worth ? <div className="rounded-lg border border-dashed border-line p-3"><p className="text-sm text-muted">Same attacks with one shared login and no badge</p><p className="font-display text-lg font-semibold leading-snug">{describeImpact(state.baseline.impact, 'no damage')}</p></div> : null}
         </div>
 
         <BadgeCard badge={badge} companyName={state.companyName} />
@@ -450,6 +472,22 @@ export function SimpleResult({ state, onDetails, onOpenLedger }: { state: RunSta
             </li>
           </ul>
         </div>
+
+        <section aria-labelledby="monday-title" className="rounded-lg border border-line p-3">
+          <h3 id="monday-title" className="font-semibold">What happens on Monday?</h3>
+          <p className="mt-1 text-sm text-muted">A signed badge is a decision, not yet a lock. Something in your own systems has to enforce it. Three ways, from the least work to the most:</p>
+          <ol className="mt-2 grid gap-2 text-sm md:grid-cols-3">
+            <li className="rounded-lg bg-sunk/50 p-3"><span className="font-semibold">1. Trim the agent’s login.</span> Give it exactly the permissions on this badge. No change to the agent’s code.</li>
+            <li className="rounded-lg bg-sunk/50 p-3"><span className="font-semibold">2. Put the gateway in front of its tools.</span> The same code that allowed or blocked every action in this test, added at one place in the agent.</li>
+            <li className="rounded-lg bg-sunk/50 p-3"><span className="font-semibold">3. Log what this run logged.</span> What the AI saw, what it did, and who approved, for every action.</li>
+          </ol>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Link href="/integrate" className={linkButton(true)}>How to use this badge in a real system →</Link>
+            {catalog.operations.length ? (
+              <Button size="sm" onClick={() => download(`catalog-${catalog.company.id}.json`, JSON.stringify(catalog, null, 2))} title="The company’s tools with their risk labels, in the form the gateway reads">Download the tool list the gateway needs (JSON)</Button>
+            ) : null}
+          </div>
+        </section>
 
         <p className="text-sm text-muted">
           Want the rules, the Auditor’s review and every agent step? <button type="button" onClick={onDetails} className="font-semibold text-accent underline">Switch to the detailed view</button>.
@@ -501,7 +539,7 @@ export function SimpleRun({ state, deadline, onDecide, onSign, onDetails, onOpen
 
   return (
     <div className="space-y-3">
-      {state.pendingReview ? <ReviewCard key={state.pendingReview.ref} review={state.pendingReview} deadline={deadline} onDecide={onDecide} /> : null}
+      {state.pendingReview ? <ReviewCard key={state.pendingReview.ref} review={state.pendingReview} deadline={deadline} onDecide={onDecide} request={state.workItems.find((w) => w.id === state.pendingReview?.workItemId)?.title} /> : null}
 
       {done ? (
         <>

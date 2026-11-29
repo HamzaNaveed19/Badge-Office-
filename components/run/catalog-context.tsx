@@ -2,6 +2,18 @@
 
 import { createContext, useContext } from 'react';
 import type { Catalog } from '@/lib/catalog/schema';
+import type { RecordedInfo } from '@/lib/replay/recording';
+
+/**
+ * Set while the run on screen is a recording: when it was made and with which
+ * model. Panels read it to say so, and to stop offering a choice that was
+ * already made when the run was recorded.
+ */
+export const RunRecordedContext = createContext<RecordedInfo | undefined>(undefined);
+
+export function useRecorded(): RecordedInfo | undefined {
+  return useContext(RunRecordedContext);
+}
 
 /**
  * The catalog a run was made against: the tools and people of the workspace as

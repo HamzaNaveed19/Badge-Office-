@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { DEMO_WORKSPACE_ID, GUEST_USER_ID, asksForDemo, demoWorkspace, guestSession } from '@/lib/agents/demo';
 import { GUEST_DAY_FULL, guestStart } from '@/lib/agents/guest-route';
 import type { ErrorCode } from '@/lib/agents/protocol';
-import { getConfig } from '@/lib/config';
+import { getConfig, misconfigured } from '@/lib/config';
+import { REST_AFTER_FAILURE_MS, databaseGuestMeter, guestMeterFor, withSpare } from '@/lib/db/guest-counter';
 import { GUEST_PASS_COOKIE, dayOf, guestPassCookie, memoryGuestMeter, readGuestPass } from '@/lib/guard/guest-pass';
 import { MockProvider } from '@/lib/llm/mock';
 import { verifyBadgeHash } from '@/lib/badge/schema';
@@ -214,6 +215,117 @@ describe('starting a run with no account (POST /api/run/start for the demo compa
   it('is on by default, with small limits that the environment can change', () => {
     expect(getConfig({}).guest).toEqual({ enabled: true, runsPerBrowserPerDay: 3, runsPerDay: 25 });
     expect(getConfig({ GUEST_MODE: 'off', GUEST_RUNS_PER_BROWSER_PER_DAY: '9', GUEST_RUNS_PER_DAY: '400' }).guest).toEqual({ enabled: false, runsPerBrowserPerDay: 9, runsPerDay: 400 });
+  });
+});
+
+describe('the day’s count kept in the database, with the count in memory as its spare', () => {
+  /** A stand-in for the database: the two counting functions, and a switch that makes them fail. */
+  const fakeDb = () => {
+    const rows = new Map<string, number>();
+    const state = { down: false, calls: [] as string[] };
+    const rpc = (fn: string, args: { p_day: string }) => ({
+      abortSignal: async () => {
+        state.calls.push(`${fn}:${args.p_day}`);
+        if (state.down) return { data: null, error: { message: 'connection refused' } };
+        if (fn === 'guest_run_started') rows.set(args.p_day, (rows.get(args.p_day) ?? 0) + 1);
+        return { data: rows.get(args.p_day) ?? 0, error: null };
+      },
+    });
+    return { rows, state, db: { rpc } as never };
+  };
+
+  it('asks the two functions for the day in question, and counts what they return', async () => {
+    const { db, rows, state } = fakeDb();
+    const meter = databaseGuestMeter(db);
+    expect(await meter.count(NOON)).toBe(0);
+    await meter.add(NOON);
+    await meter.add(NOON);
+    expect(await meter.count(NOON)).toBe(2);
+    expect(await meter.count(NOON + DAY)).toBe(0);
+    expect(rows.get('2026-11-29')).toBe(2);
+    expect(state.calls[0]).toBe('guest_runs_on:2026-11-29');
+    expect(state.calls[1]).toBe('guest_run_started:2026-11-29');
+  });
+
+  it('fails loudly when the database does not answer with a number, so the spare can take over', async () => {
+    const { db, state } = fakeDb();
+    state.down = true;
+    await expect(databaseGuestMeter(db).count(NOON)).rejects.toThrow(/guest_runs_on: connection refused/);
+    const odd = { rpc: () => ({ abortSignal: async () => ({ data: 'three', error: null }) }) } as never;
+    await expect(databaseGuestMeter(odd).count(NOON)).rejects.toThrow(/no number came back/);
+  });
+
+  it('sees runs counted by another server, which a count in memory alone would miss', async () => {
+    const { db } = fakeDb();
+    const here = withSpare(databaseGuestMeter(db), memoryGuestMeter());
+    const there = withSpare(databaseGuestMeter(db), memoryGuestMeter());
+    await here.add(NOON);
+    await there.add(NOON);
+    await there.add(NOON);
+    expect(await here.count(NOON)).toBe(3);
+    expect(await there.count(NOON)).toBe(3);
+  });
+
+  it('goes on counting in memory when the database is down, says so once, and leaves the database alone for a minute', async () => {
+    const { db, state } = fakeDb();
+    let clock = 1_000_000;
+    const trouble: string[] = [];
+    const meter = withSpare(databaseGuestMeter(db), memoryGuestMeter(), (what) => trouble.push(what), () => clock);
+    await meter.add(NOON);
+    expect(await meter.count(NOON)).toBe(1);
+
+    state.down = true;
+    const before = state.calls.length;
+    await meter.add(NOON); // counted in memory; the database call fails
+    expect(state.calls.length).toBe(before + 1);
+    expect(await meter.count(NOON)).toBe(2);
+    await meter.add(NOON);
+    expect(await meter.count(NOON)).toBe(3);
+    // While it rests, the database is not asked at all: a database that is down costs a visitor nothing.
+    expect(state.calls.length).toBe(before + 1);
+    expect(trouble).toEqual(['add: guest_run_started: connection refused']);
+
+    // A minute later it is asked again. It is back, and the larger of the two counts is used.
+    state.down = false;
+    clock += REST_AFTER_FAILURE_MS + 1;
+    expect(await meter.count(NOON)).toBe(3);
+    expect(state.calls.length).toBe(before + 2);
+  });
+
+  it('a deployment with no database counts in memory, and starting a run never needs the database', async () => {
+    const meter = guestMeterFor(testConfig());
+    expect(await meter.count(NOON)).toBe(0);
+    await meter.add(NOON);
+    expect(await meter.count(NOON)).toBe(1);
+  });
+});
+
+describe('a deployment that cannot be trusted to finish a run says so before a run starts', () => {
+  it('several instances and no ticket secret: live runs are refused, with the reason and the fix', async () => {
+    const server = makeServer(MockProvider.silent(), { serverless: true, ticketSecretSet: false });
+    const start = refusal(await server.start(GUEST_START, { session: guestSession() }));
+    expect(start).toMatchObject({ status: 503, code: 'LIVE_DISABLED' });
+    expect(start.message).toMatch(/RUN_TICKET_SECRET/);
+    const health = await server.health();
+    expect(health).toMatchObject({ ok: false, status: 'live_unavailable', modelReachable: false });
+    expect(health.detail).toMatch(/RUN_TICKET_SECRET/);
+  });
+
+  it('one server, or a secret that is set, is fine', async () => {
+    for (const patch of [{ serverless: false, ticketSecretSet: false }, { serverless: true, ticketSecretSet: true }]) {
+      const server = makeServer(MockProvider.silent(), patch);
+      expect((await server.start(GUEST_START, { session: guestSession() })).status).toBe(200);
+      expect((await server.health()).status).toBe('live');
+    }
+  });
+
+  it('reads both facts from the environment', () => {
+    expect(getConfig({})).toMatchObject({ ticketSecretSet: false, serverless: false });
+    expect(getConfig({ RUN_TICKET_SECRET: 'x'.repeat(40) })).toMatchObject({ ticketSecretSet: true, serverless: false });
+    expect(getConfig({ VERCEL: '1' })).toMatchObject({ ticketSecretSet: false, serverless: true });
+    expect(misconfigured(getConfig({ VERCEL: '1' }))).toMatch(/RUN_TICKET_SECRET/);
+    expect(misconfigured(getConfig({ VERCEL: '1', RUN_TICKET_SECRET: 'x'.repeat(40) }))).toBeUndefined();
+    expect(misconfigured(getConfig({}))).toBeUndefined();
   });
 });
 
