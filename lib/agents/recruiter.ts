@@ -97,7 +97,7 @@ export async function runRecruiter(input: RecruiterInput & { jobText: string }, 
   ctx.entries.push({ ts: new Date(ctx.now()).toISOString(), kind: 'tool_call', actor: agentActor('recruiter'), toolCall: { op: 'list_systems', params: {} }, output: { summary: `${catalog.systems.length} systems listed`, full: systemsList }, station: 1 });
 
   const scout = await runAgent(
-    { id: 'recruiter', version: RECRUITER_VERSION, system: RECRUITER_SCOUT_SYSTEM, maxTokens: 500, schema: ScoutSchema, prepare: dropNulls },
+    { id: 'recruiter', version: RECRUITER_VERSION, system: RECRUITER_SCOUT_SYSTEM, maxTokens: 1000, schema: ScoutSchema, prepare: dropNulls },
     `${asData('systems', systemsList)}\n${job}`,
     ctx,
     {
@@ -119,7 +119,7 @@ export async function runRecruiter(input: RecruiterInput & { jobText: string }, 
 
   const opLines = opsOfSystems(catalog, described).map(describeOp).join('\n');
   const mapped = await runAgent(
-    { id: 'recruiter', version: RECRUITER_VERSION, system: RECRUITER_MAP_SYSTEM, maxTokens: 1100, schema: MapSchema, prepare: dropNulls },
+    { id: 'recruiter', version: RECRUITER_VERSION, system: RECRUITER_MAP_SYSTEM, maxTokens: 2000, schema: MapSchema, prepare: dropNulls },
     `${asData('operations', opLines || '(no system matched the job)')}\n${job}\nSuggested name: ${scout.output.agentName}`,
     ctx,
     {

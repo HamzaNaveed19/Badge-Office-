@@ -87,7 +87,7 @@ export async function runCatalogBuilder(input: { text?: string; tools?: Imported
   const task = input.tools ? 'Classify every tool in <tools> as one operation. Keep each tool as exactly one operation; choose a system for it.' : 'Write the catalog for the stack described in <stack>.';
 
   const run = await runAgent(
-    { id: 'catalog_builder', version: CATALOG_BUILDER_VERSION, system: CATALOG_BUILDER_SYSTEM, maxTokens: 3200, schema: DraftSchema, prepare: dropNulls },
+    { id: 'catalog_builder', version: CATALOG_BUILDER_VERSION, system: CATALOG_BUILDER_SYSTEM, maxTokens: 4000, schema: DraftSchema, prepare: dropNulls },
     `${task}\nCompany name: ${name}\n${source}`,
     ctx,
     {

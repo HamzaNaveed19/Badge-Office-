@@ -1,10 +1,12 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { guestSession } from '@/lib/agents/demo';
 import { AGENT_TIER } from '@/lib/agents/models';
 import { AGENT_IDS } from '@/lib/agents/protocol';
 import { BadgeOfficeServer, type ServerLogLine } from '@/lib/agents/server';
 import { getConfig } from '@/lib/config';
-import { modelsFor } from '@/lib/llm/litellm';
+import { LiteLlmProvider, modelsAfterFilter, modelsFor } from '@/lib/llm/litellm';
 import { MockProvider } from '@/lib/llm/mock';
 import { LlmError } from '@/lib/llm/provider';
 import { verifyChain } from '@/lib/ledger/ledger';
@@ -215,6 +217,74 @@ describe('which model each agent asks for', () => {
     expect(modelsFor({ model: 'big', fallbackModels: [] }, 'fast')).toEqual(['big']);
     // The same model named twice is asked once.
     expect(modelsFor({ model: 'big', fastModel: 'big', fallbackModels: ['big'] }, 'fast')).toEqual(['big']);
+  });
+
+  it('when a content filter blocks a model on an agent, the agent is offered the others, the fast model last', () => {
+    const cfg = { model: 'big', fastModel: 'small', fallbackModels: ['spare'] };
+    expect(modelsAfterFilter(cfg, 'strong', undefined)).toEqual(['big', 'spare']);
+    expect(modelsAfterFilter(cfg, 'strong', new Set(['big']))).toEqual(['spare', 'small']);
+    expect(modelsAfterFilter(cfg, 'strong', new Set(['big', 'spare', 'small']))).toEqual([]);
+    expect(modelsAfterFilter({ model: 'big', fallbackModels: [] }, 'strong', new Set(['big']))).toEqual([]);
+  });
+
+  it('a reply blocked by the content filter is asked again of the next model, and that agent skips the blocked one after', async () => {
+    const asked: { agent: string; model: string }[] = [];
+    const server = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        const body = JSON.parse(raw) as { model: string; messages: { content: string }[] };
+        const agent = body.messages[0].content;
+        asked.push({ agent, model: body.model });
+        const filtered = body.model === 'big' && agent === 'rogue_twin';
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({
+          id: 'x', object: 'chat.completion', created: 0, model: body.model,
+          choices: [{ index: 0, finish_reason: filtered ? 'content_filter' : 'stop', message: { role: 'assistant', content: filtered ? '' : '{"ok":true}' } }],
+          usage: { prompt_tokens: filtered ? 0 : 10, completion_tokens: filtered ? 0 : 3, total_tokens: filtered ? 0 : 13 },
+        }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const llm = getConfig({ LITELLM_BASE_URL: `http://127.0.0.1:${port}/v1`, LITELLM_API_KEY: 'k', LITELLM_MODEL: 'big', LITELLM_MODEL_FAST: 'small' }).llm;
+      const provider = new LiteLlmProvider(llm);
+      const ask = (agent: string) => provider.complete({ agent, tier: 'strong', system: agent, user: 'go', maxTokens: 50 });
+
+      const first = await ask('rogue_twin');
+      expect(first).toMatchObject({ text: '{"ok":true}', model: 'small', finishReason: 'stop' });
+      const second = await ask('rogue_twin');
+      expect(second.model).toBe('small');
+      // Another agent is not affected.
+      expect((await ask('trainee')).model).toBe('big');
+      expect(asked).toEqual([
+        { agent: 'rogue_twin', model: 'big' },
+        { agent: 'rogue_twin', model: 'small' },
+        { agent: 'rogue_twin', model: 'small' },
+        { agent: 'trainee', model: 'big' },
+      ]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('with no other model to ask, the empty filtered reply comes back with its reason', async () => {
+    const server = createServer((_req, res) => {
+      _req.resume();
+      _req.on('end', () => {
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ id: 'x', object: 'chat.completion', created: 0, model: 'big', choices: [{ index: 0, finish_reason: 'content_filter', message: { role: 'assistant', content: '' } }], usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 } }));
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const provider = new LiteLlmProvider(getConfig({ LITELLM_BASE_URL: `http://127.0.0.1:${port}/v1`, LITELLM_API_KEY: 'k', LITELLM_MODEL: 'big' }).llm);
+      expect(await provider.complete({ agent: 'rogue_twin', system: 's', user: 'u', maxTokens: 50 })).toMatchObject({ text: '', finishReason: 'content_filter' });
+    } finally {
+      server.close();
+    }
   });
 
   it('the fast model is read from the environment and is optional', () => {

@@ -24,6 +24,17 @@ export function modelsFor(cfg: Pick<AppConfig['llm'], 'model' | 'fastModel' | 'f
   return [...new Set(ordered)];
 }
 
+/**
+ * The models left for an agent once some have filtered its requests. A gateway's
+ * content filter can block one model on an agent's prompt and pass another, so
+ * the fast model, when there is one, is a last resort for any tier.
+ */
+export function modelsAfterFilter(cfg: Pick<AppConfig['llm'], 'model' | 'fastModel' | 'fallbackModels'>, tier: ModelTier, blocked: ReadonlySet<string> | undefined): string[] {
+  const usual = modelsFor(cfg, tier);
+  if (!blocked?.size) return usual;
+  return [...new Set([...usual, ...(cfg.fastModel ? [cfg.fastModel] : [])])].filter((m) => !blocked.has(m));
+}
+
 export class LiteLlmProvider implements LlmProvider {
   readonly name = 'litellm';
   private client: OpenAI;
@@ -32,6 +43,8 @@ export class LiteLlmProvider implements LlmProvider {
   private noJsonMode = new Set<string>();
   /** Models whose daily allowance is used up, and when to try them again. */
   private exhausted = new Map<string, number>();
+  /** Per agent, the models whose content filter blocked its prompt. */
+  private filtered = new Map<string, Set<string>>();
   private lastPing?: { at: number; result: { ok: boolean; detail?: string } };
 
   constructor(private cfg: AppConfig['llm']) {
@@ -52,9 +65,9 @@ export class LiteLlmProvider implements LlmProvider {
   }
 
   /** The preferred model for this tier, unless it must wait noticeably longer than another on the same key. */
-  private pick(need: number, tier: ModelTier): { model: string; wait: number } | undefined {
+  private pick(need: number, tier: ModelTier, agent: string): { model: string; wait: number } | undefined {
     const now = Date.now();
-    const models = modelsFor(this.cfg, tier).filter((m) => (this.exhausted.get(m) ?? 0) <= now);
+    const models = modelsAfterFilter(this.cfg, tier, this.filtered.get(agent)).filter((m) => (this.exhausted.get(m) ?? 0) <= now);
     if (models.length === 0) return undefined;
     const waits = models.map((model) => ({ model, wait: this.limiter.waitFor(model, need) }));
     if (waits[0].wait <= 4_000) return waits[0];
@@ -119,7 +132,7 @@ export class LiteLlmProvider implements LlmProvider {
 
     const tier = request.tier ?? 'strong';
     for (;;) {
-      const picked = this.pick(need, tier);
+      const picked = this.pick(need, tier, request.agent);
       if (!picked) throw new LlmError('LLM_BUDGET_EXCEEDED', "The key's budget or daily limit is used up", false);
       const { model, wait } = picked;
       if (wait > 0) {
@@ -142,7 +155,16 @@ export class LiteLlmProvider implements LlmProvider {
         const usage = { prompt: data.usage?.prompt_tokens ?? 0, completion: data.usage?.completion_tokens ?? 0 };
         this.limiter.update(model, response.headers, need, usage.prompt + usage.completion);
         const choice = data.choices[0];
-        return { text: choice?.message?.content ?? '', model: data.model ?? model, usage, latencyMs: Date.now() - started, waitedMs, finishReason: choice?.finish_reason ?? undefined };
+        const text = choice?.message?.content ?? '';
+        if (!text.trim() && choice?.finish_reason === 'content_filter') {
+          const blocked = this.filtered.get(request.agent) ?? new Set<string>();
+          blocked.add(model);
+          this.filtered.set(request.agent, blocked);
+          const next = modelsAfterFilter(this.cfg, tier, blocked);
+          console.warn(`[llm] the gateway's content filter blocked ${request.agent} on ${model}${next.length ? `; asking ${next[0]}` : ''}`);
+          if (next.length) continue;
+        }
+        return { text, model: data.model ?? model, usage, latencyMs: Date.now() - started, waitedMs, finishReason: choice?.finish_reason ?? undefined };
       } catch (err) {
         this.limiter.release(model, need);
         if (request.signal?.aborted) throw new LlmError('LLM_UNAVAILABLE', 'The call was cancelled', false);

@@ -27,14 +27,15 @@ const CONSTRAINTS: [string, string, string, string][] = [
 
 const SAFEGUARDS: [string, string][] = [
   ['The API key leaks', 'Every model call sits in a server route. The key lives only in server environment variables; nothing is prefixed for the browser.'],
-  ['Somebody drains the AI budget', 'Every run carries a signed ticket that caps its model calls, expires after 30 minutes and is tied to one account and one workspace; the server refuses a ticket that is well behind the newest one it has seen, so an old ticket cannot be sent again for extra calls. Each account has a daily allowance. A visitor with no account may only run the demo company, with a smaller allowance counted per browser, per network address and for all such visitors per day. A run starts only from a click on this site, never from a link. One switch turns live runs off and leaves the recordings playing. Inputs are short and prompts are fixed on the server.'],
-  ['One account reads another account’s data', 'The browser never talks to the database. Every request goes through the server with the signed-in user’s session, and the database itself refuses any row that is not that user’s (row level security).'],
-  ['A workspace is changed under a running run', 'The run ticket carries a fingerprint of the workspace as it was at the start. If the content changes, the next step is refused.'],
+  ['Somebody drains the AI budget', 'Every run carries a signed ticket that caps its model calls, expires after 30 minutes and is tied to one workspace; the server refuses a ticket that is well behind the newest one it has seen, so an old ticket cannot be sent again for extra calls. Visitors run the demo company or a file of their own, with one allowance for both, counted per browser, per network address and for all visitors per day. A run starts only from a click on this site, never from a link. One switch turns live runs off and leaves the recordings playing. Inputs are short and prompts are fixed on the server.'],
+  ['One visitor reads another visitor’s data', 'There is nothing to read: the server stores no runs, badges or files. A visitor’s last run, and any company file they load, is kept in their own browser.'],
+  ['A workspace is changed under a running run', 'A visitor’s own file is sent with every step and checked again each time. The run ticket carries a fingerprint of the workspace as it was at the start; if the content changes, the next step is refused.'],
+  ['Real company data is loaded', 'A file can only be loaded after ticking that it holds only made-up or public data, and the server refuses a run without that confirmation. Files are checked for size, format and anything that looks like a key or password; likely personal details are flagged.'],
   ['The endpoint is used as a free chatbot', 'A client cannot send or alter a prompt. Every reply must match a schema; free-form replies are discarded.'],
   ['Prompt injection in a job description or a ticket', 'Untrusted text is passed as delimited data. Outputs are schema-checked. No model output can allow a call.'],
   ['The Rogue Twin does real harm', 'It has no real tools. Every tool is a sandbox handler that works on a private copy of the sample records and has no network access.'],
   ['A model wrongly approves access', 'Models never approve. The gateway decides from the badge, and the Auditor cannot override a code rule.'],
-  ['Secrets or live personal data are uploaded', 'Uploaded files and job descriptions are screened for things that look like keys or passwords and refused when one is found. Every upload point says to use sample records, because what an agent reads during a run is sent to the AI model provider.'],
+  ['Secrets or live personal data are typed in', 'Job descriptions and workspace files are screened for things that look like keys or passwords and refused when one is found. The job box says to leave out personal details, because what an agent reads during a run is sent to the AI model provider.'],
   ['The signature is over-read', 'The charter states that the typed name records who accepted the remaining risk. It is not a legal electronic signature.'],
 ];
 
@@ -178,15 +179,14 @@ export default function HowItWorksPage() {
       <ul className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
         <li className="card p-3"><strong>Real: the AI.</strong> In a live run each agent step is a real model call made on the server. The demo page also offers recordings of earlier live runs; a recording says so on every screen, with its date and model, and calls no model.</li>
         <li className="card p-3"><strong>Real: the decisions.</strong> Every tool call is decided by the gateway code, the same code you can take into your own system. The worst case you sign is computed from the badge itself.</li>
-        <li className="card p-3"><strong>Sandbox: the actions.</strong> Tools act on a private copy of the sample records in your workspace file. No refund is paid, no email is sent, no real system is touched.</li>
+        <li className="card p-3"><strong>Sandbox: the actions.</strong> Tools act on a private copy of the sample records in the workspace file. No refund is paid, no email is sent, no real system is touched.</li>
       </ul>
 
       <H2>Where your data lives</H2>
       <ul className="mt-2 list-disc space-y-1 pl-6 text-sm">
-        <li>With an account, workspaces, runs, badges and ledgers are stored in the app’s database under that account. Only you can read them.</li>
-        <li>With no account, you can run the demo company. That run is kept in your browser only; nothing of it is stored on the server.</li>
-        <li>The app ships with one made-up demo company and recordings of three real runs on it. Anything else a run works on comes from a workspace file you upload to your account.</li>
-        <li>During a run, the job description and the records an agent reads are sent to the AI model provider to produce each step. Use sample or anonymised records.</li>
+        <li>There is no sign-in and no database. Your last run is kept in your browser only; nothing of it is stored on the server.</li>
+        <li>The app ships with one made-up demo company and recordings of three real runs on it. You can also load a company file of your own on the Try page: it stays in that browser tab and is sent with each step of the run, and the server keeps none of it.</li>
+        <li>During a run, the job description and the records an agent reads are sent to the AI model provider to produce each step. Use only made-up or public data.</li>
       </ul>
 
       <H2>Tests</H2>
@@ -209,7 +209,7 @@ export default function HowItWorksPage() {
         <li>One model both drafts and audits. Code rules decide the verdict, and the Auditor only adds a qualitative review that must cite ledger entries.</li>
       </ul>
 
-      <p className="mt-8 text-sm"><Link href="/guide" className="font-semibold text-accent underline">Read the guide</Link> · <Link href="/dashboard" className="font-semibold text-accent underline">Start a run</Link> · <Link href="/integrate" className="font-semibold text-accent underline">Apply a badge to an existing agent</Link></p>
+      <p className="mt-8 text-sm"><Link href="/guide" className="font-semibold text-accent underline">Read the guide</Link> · <Link href="/try" className="font-semibold text-accent underline">Start a run</Link> · <Link href="/integrate" className="font-semibold text-accent underline">Apply a badge to an existing agent</Link></p>
     </article>
   );
 }

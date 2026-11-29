@@ -4,8 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { PendingReview, StationId } from '@/lib/agents/protocol';
 import type { AppetiteId } from '@/lib/badge/schema';
 import type { Catalog } from '@/lib/catalog/schema';
-import { api } from '@/lib/client/api';
-import { httpApi } from '@/lib/client/http-api';
+import { carryingApi, httpApi } from '@/lib/client/http-api';
 import { loadReviewer, saveGuestRun, saveReviewer } from '@/lib/client/storage';
 import { runOnboarding, type Human, type ReviewDecision } from '@/lib/orchestrator/machine';
 import { initialState, reduce, type RunEvent, type RunState } from '@/lib/orchestrator/state';
@@ -15,10 +14,9 @@ import { findJob, jobOverlays, type Workspace } from '@/lib/workspace/schema';
 
 /**
  * The run controller for the browser. It owns the run state, starts a run on
- * one of the account's workspaces or on the built-in demo company, stands in
- * for the two human steps (the review decision and the sign-off), and saves
- * the run as it goes: to the account for a signed-in user, to this browser for
- * a visitor with no account.
+ * the built-in demo company or on a company file of the visitor's own, stands
+ * in for the two human steps (the review decision and the sign-off), and keeps
+ * the run in this browser as it goes.
  *
  * A run is either live, where each agent step is a real model call on the
  * server, or a recording of an earlier live run, played through the same
@@ -43,8 +41,8 @@ export interface StartOptions {
   appetite: AppetiteId;
   /** Stop before each new step until the person clicks Continue. */
   stepMode?: boolean;
-  /** A visitor with no account, on the demo company: the run is kept in this browser, not in an account. */
-  guest?: boolean;
+  /** The visitor's own company file, sent with every request of the run because the server keeps nothing. */
+  carry?: unknown;
   /** Called once when the run has ended by itself, however it ended. Not called when it was cancelled or replaced. */
   onEnd?: (final: RunState) => void;
 }
@@ -91,14 +89,14 @@ export interface RunController {
   /** Show a run that was saved earlier. */
   restore: (state: RunState, catalog?: Catalog) => void;
   reset: () => void;
-  /** Whether the run is stored in the account. */
+  /** Whether the run is kept in this browser. */
   saveStatus: SaveStatus;
   /** True when the page opened with nothing to start and no earlier run to show. */
   empty: boolean;
   showEmpty: () => void;
 }
 
-/** Events after which the run is written to the account. */
+/** Events after which the run is written to this browser. */
 const SAVE_ON: ReadonlySet<RunEvent['type']> = new Set(['station', 'signoff_requested', 'signed', 'verdict', 'finished']);
 
 export function useRun(): RunController {
@@ -122,25 +120,12 @@ export function useRun(): RunController {
   const paceRef = useRef<{ stepMode: boolean; release?: () => void }>({ stepMode: false });
   /** A copy of the state kept in step with every event, so a save never waits for a render. */
   const mirror = useRef<RunState>(initialState());
-  const saveQueue = useRef<Promise<void>>(Promise.resolve());
-  const runMeta = useRef<{ workspaceId: string; jobId?: string; catalog: Catalog } | undefined>(undefined);
-  /** Set while a guest's run is going: where it is kept instead of an account. */
-  const guestRun = useRef<{ catalog: Catalog } | undefined>(undefined);
+  /** Set while a live run is going: the catalog it is kept with in this browser. */
+  const liveRun = useRef<{ catalog: Catalog } | undefined>(undefined);
 
-  /** Write the run to the account. Saves are queued, so an older one can never overwrite a newer one. */
   const persist = useCallback((snapshot: RunState) => {
-    if (!snapshot.runId) return;
-    if (guestRun.current) {
-      setSaveStatus(saveGuestRun({ state: snapshot, catalog: guestRun.current.catalog }) ? 'saved' : 'error');
-      return;
-    }
-    const meta = runMeta.current;
-    if (!meta) return;
-    setSaveStatus('saving');
-    saveQueue.current = saveQueue.current
-      .then(() => api.saveRun({ state: snapshot, ...meta }))
-      .then(() => setSaveStatus('saved'))
-      .catch(() => setSaveStatus('error'));
+    if (!snapshot.runId || !liveRun.current) return;
+    setSaveStatus(saveGuestRun({ state: snapshot, catalog: liveRun.current.catalog }) ? 'saved' : 'error');
   }, []);
 
   const emit = useCallback(
@@ -216,8 +201,7 @@ export function useRun(): RunController {
       const { workspace } = opts;
       const job = findJob(workspace, opts.jobId);
       mirror.current = initialState();
-      runMeta.current = opts.guest ? undefined : { workspaceId: opts.workspaceId, ...(job ? { jobId: job.id } : {}), catalog: workspace.catalog };
-      guestRun.current = opts.guest ? { catalog: workspace.catalog } : undefined;
+      liveRun.current = { catalog: workspace.catalog };
       setCatalog(workspace.catalog);
       paceRef.current.stepMode = !!opts.stepMode;
       setPace({ stepMode: !!opts.stepMode });
@@ -264,7 +248,7 @@ export function useRun(): RunController {
           records: workspace.records,
           overlays: jobOverlays(job),
         },
-        { api: httpApi, human, emit, signal: controller.signal, options: { beforeStation } },
+        { api: opts.carry === undefined ? httpApi : carryingApi(opts.carry), human, emit, signal: controller.signal, options: { beforeStation } },
       ).then((final) => {
         // Only a run that ended by itself and is still the one on screen reports its end.
         if (abortRef.current === controller && !controller.signal.aborted) opts.onEnd?.(final);
@@ -281,8 +265,7 @@ export function useRun(): RunController {
       setSaveStatus('idle');
       const controller = new AbortController();
       abortRef.current = controller;
-      runMeta.current = undefined;
-      guestRun.current = undefined;
+      liveRun.current = undefined;
       mirror.current = initialState();
       setCatalog(recordingCatalog);
       setRecorded(recordedInfo(recording));
@@ -361,8 +344,7 @@ export function useRun(): RunController {
     (saved: RunState, savedCatalog?: Catalog) => {
       halt();
       generation.current += 1;
-      runMeta.current = undefined;
-      guestRun.current = undefined;
+      liveRun.current = undefined;
       mirror.current = saved;
       setCatalog(savedCatalog);
       setRecorded(undefined);
@@ -378,8 +360,7 @@ export function useRun(): RunController {
   const reset = useCallback(() => {
     halt();
     generation.current += 1;
-    runMeta.current = undefined;
-    guestRun.current = undefined;
+    liveRun.current = undefined;
     mirror.current = initialState();
     setCatalog(undefined);
     setRecorded(undefined);

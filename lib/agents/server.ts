@@ -67,7 +67,7 @@ export interface HttpResult<T> {
   body: T;
 }
 
-/** Who is asking: a signed-in user's session, or the guest session for the built-in demo company. */
+/** Who is asking: a visitor's guest session, or an in-memory session from a script or test. */
 export interface Caller {
   session: Session;
   address?: string;
@@ -77,7 +77,7 @@ export interface Caller {
 const STATUS: Record<ErrorCode, number> = {
   LLM_TIMEOUT: 504, LLM_UNAVAILABLE: 503, LLM_RATE_LIMIT: 429, LLM_BUDGET_EXCEEDED: 503,
   TICKET_INVALID: 401, TICKET_EXHAUSTED: 429, RATE_LIMITED: 429, INPUT_REJECTED: 400, LIVE_DISABLED: 503, BAD_REQUEST: 400,
-  SIGNED_OUT: 401, WORKSPACE_NOT_FOUND: 404, WORKSPACE_NOT_READY: 409, DAILY_LIMIT: 429,
+  WORKSPACE_NOT_FOUND: 404, WORKSPACE_NOT_READY: 409, DAILY_LIMIT: 429,
 };
 
 const SETUP_CALLS = 2;
@@ -148,7 +148,7 @@ export class BadgeOfficeServer {
   private async usableWorkspace(session: Session, workspaceId: string | undefined): Promise<StoredWorkspace> {
     if (!workspaceId) throw new Refusal('BAD_REQUEST', 'Choose a workspace first.');
     const stored = await session.workspace(workspaceId);
-    if (!stored) throw new Refusal('WORKSPACE_NOT_FOUND', 'That workspace does not exist any more, or it is not yours.');
+    if (!stored) throw new Refusal('WORKSPACE_NOT_FOUND', 'That workspace could not be found. Load the company file again.');
     return stored;
   }
 
@@ -189,14 +189,13 @@ export class BadgeOfficeServer {
       let kind: TicketPayload['kind'] = 'custom';
       let stored: StoredWorkspace | undefined;
       if (input.setup) {
-        // Building a workspace stores something, so it needs an account.
-        if (session.guest) return refuse('SIGNED_OUT', 'Create an account to build a workspace of your own. The demo company needs no account.');
+        if (session.guest) return refuse('BAD_REQUEST', 'Building a workspace from a tool list is not offered here. Load a complete workspace file instead.');
         // The Catalog Builder calls the model too, so it draws on the same daily allowance as a run.
         kind = 'setup';
       } else {
         stored = await this.usableWorkspace(session, input.workspaceId);
         if (!stored.confirmed) return refuse('WORKSPACE_NOT_READY', 'Some tools in this workspace still need a person to confirm how risky they are. Open the workspace and confirm them first.');
-        if (!hasRecords(stored.workspace)) return refuse('WORKSPACE_NOT_READY', 'This workspace has no sample records, so the agent would have nothing to work on. Add records to the workspace file and upload it again.');
+        if (!hasRecords(stored.workspace)) return refuse('WORKSPACE_NOT_READY', 'This workspace has no sample records, so the agent would have nothing to work on. Add records to the workspace file and try again.');
         if (input.jobId) {
           if (!findJob(stored.workspace, input.jobId)) return refuse('BAD_REQUEST', 'That job is not in this workspace.');
           kind = 'job';
@@ -210,7 +209,7 @@ export class BadgeOfficeServer {
       const used = await session.runsToday();
       if (used >= limit) {
         const message = session.guest
-          ? `This browser has used its ${limit} live runs for today. The recorded run is still there to watch, and an account gives you more runs.`
+          ? `This browser has used its ${limit} live runs for today. The recorded run is still there to watch, and live runs open again tomorrow.`
           : `You have used all ${limit} runs for today. The count frees up 24 hours after each run started.`;
         return refuse('DAILY_LIMIT', message, true);
       }
@@ -278,7 +277,7 @@ export class BadgeOfficeServer {
       const checked = verifyTicket(envelope.data.ticket, config.ticketSecret, this.now(), envelope.data.runId);
       if (!checked.ok) return this.fail(checked.code, checked.message, false);
       const ticket = checked.payload;
-      if (ticket.uid !== session.userId) return this.fail('TICKET_INVALID', 'This run belongs to a different account. Start a new run.', false);
+      if (ticket.uid !== session.userId) return this.fail('TICKET_INVALID', 'This run belongs to a different session. Start a new run.', false);
       const r = route as AgentRoute;
       if ((ticket.kind === 'setup') !== (r === 'catalog-builder')) return this.fail('TICKET_INVALID', 'This ticket is not valid for this step.', false);
       const key = `${ticket.runId}:${ticket.lane ?? ''}`;

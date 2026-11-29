@@ -99,7 +99,7 @@ export async function runAuditor(input: AuditorInput, ctx: AgentCtx): Promise<{ 
     const findings = input.findings.slice(0, 10).map((f) => `${f.kind}: ${f.detail.slice(0, 200)}`).join('\n') || '(none)';
     const shown = `${asData('facts', facts(input))}\n${asData('rules', rules)}\n${asData('code_verdict', `${input.codeVerdict.status.replace(/_/g, ' ')}${input.codeVerdict.conditions.length ? `; conditions: ${input.codeVerdict.conditions.join(' | ')}` : ''}`)}\n${asData('findings', findings)}\n${asData('evidence', input.evidence.slice(0, 40).join('\n'))}`;
     const run = await runAgent(
-      { id: 'auditor', version: AUDITOR_VERSION, system: AUDITOR_VERDICT_SYSTEM, maxTokens: 1200, schema: ReviewSchema, prepare: dropNulls },
+      { id: 'auditor', version: AUDITOR_VERSION, system: AUDITOR_VERDICT_SYSTEM, maxTokens: 3000, schema: ReviewSchema, prepare: dropNulls },
       shown,
       ctx,
       {
@@ -121,7 +121,7 @@ export async function runAuditor(input: AuditorInput, ctx: AgentCtx): Promise<{ 
   const diffNote = input.findings.length ? `Findings acted on between badge versions: ${input.findings.slice(0, 6).map((f) => f.detail.slice(0, 140)).join(' | ')}` : 'No findings required a change.';
   const shown = `${asData('facts', facts(input))}\n${asData('changes', diffNote)}\n${asData('verdict', input.codeVerdict.status.replace(/_/g, ' '))}`;
   const run = await runAgent(
-    { id: 'auditor', version: AUDITOR_VERSION, system: AUDITOR_CHARTER_SYSTEM, maxTokens: 1000, schema: NarrativeSchema, prepare: dropNulls },
+    { id: 'auditor', version: AUDITOR_VERSION, system: AUDITOR_CHARTER_SYSTEM, maxTokens: 2400, schema: NarrativeSchema, prepare: dropNulls },
     shown,
     ctx,
     {

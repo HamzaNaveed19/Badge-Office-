@@ -5,9 +5,9 @@ import { countRecords, toOverlays, type Collections, type RecordOverlay } from '
 import { WorkItemSchema, type WorkItem } from '../sandbox/work';
 
 /**
- * The workspace file: everything Badge Office knows about one company. A person
- * uploads it; the app ships with one, the made-up demo company in public/demo,
- * which anyone may run with no account. It lists the systems an agent could
+ * The workspace file: everything Badge Office knows about one company. The app
+ * ships with one, the made-up demo company in public/demo, which anyone may run
+ * on the site; scripts take any other file. It lists the systems an agent could
  * reach, the tools (operations) on them, the people who own them, a set of
  * sample records to rehearse on, and optionally one or more jobs with prepared
  * test cases.
@@ -19,11 +19,11 @@ import { WorkItemSchema, type WorkItem } from '../sandbox/work';
 export const WORKSPACE_FORMAT = 'badge-office.workspace/v1';
 
 /**
- * What a person confirms before a file is stored: that it holds no real
- * client, customer or internal data. The app is public, and a run sends the
- * records an agent reads to the AI model provider, so a file is only accepted
- * together with this confirmation. Code cannot check it. It is asked for so
- * that nobody uploads real data without having been told not to.
+ * What a person confirms before running a file of their own: that it holds no
+ * real client, customer or internal data. The app is public, and a run sends
+ * the records an agent reads to the AI model provider, so a file is only
+ * accepted together with this confirmation. Code cannot check it. It is asked
+ * for so that nobody runs real data without having been told not to.
  */
 export const MADE_UP_STATEMENT = 'This file holds only made-up or public data: no client, customer or internal company data, and no real personal details.';
 
@@ -271,10 +271,4 @@ export function workspaceToFile(ws: Workspace): WorkspaceFile {
         }
       : {}),
   };
-}
-
-/** Rebuild a workspace from what the database stored. Returns undefined if it no longer passes the checks. */
-export function workspaceFromStored(content: unknown): Workspace | undefined {
-  const parsed = parseWorkspaceFile(content);
-  return parsed.ok ? parsed.workspace : undefined;
 }

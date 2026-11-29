@@ -1,18 +1,18 @@
 import demoFile from '../../public/demo/badge-office-demo-workspace.json';
 import { parseWorkspaceFile } from '../workspace/schema';
-import { DEMO_WORKSPACE_ID } from './protocol';
+import { DEMO_WORKSPACE_ID, OWN_WORKSPACE_ID } from './protocol';
 import { storedWorkspace, type Session, type StoredWorkspace } from './session';
 
 /**
- * The demo company that ships with the app, and the session of a visitor with
- * no account. A guest can run the demo company and nothing else: it is the
- * same public file anyone can download, so nothing private is exposed, and
- * nothing a guest does is stored on the server.
+ * The demo company that ships with the app, and the session of a visitor.
+ * There is no sign-in. A visitor can run the demo company, or a company file
+ * of their own that travels with each request of the run (see guest-route).
+ * Nothing a visitor does is stored on the server.
  *
  * Server only. The browser reads the same file from /demo/ instead of bundling it.
  */
 
-export { DEMO_WORKSPACE_ID };
+export { DEMO_WORKSPACE_ID, OWN_WORKSPACE_ID };
 export const GUEST_USER_ID = 'guest';
 
 let cached: StoredWorkspace | undefined;
@@ -36,23 +36,27 @@ export function asksForDemo(body: unknown): boolean {
 
 export interface GuestUsage {
   /** Live runs this browser has started today. */
-  used: number;
+  used?: number;
   /** Live runs one browser may start in a day. */
-  limit: number;
+  limit?: number;
   /** Called once a run has been given its tickets. */
   onStart?: (runId: string) => void | Promise<void>;
+  /** The visitor's own company, already checked, when the request carried one. */
+  own?: StoredWorkspace;
 }
 
-export function guestSession(usage: GuestUsage = { used: 0, limit: Number.MAX_SAFE_INTEGER }): Session {
+export function guestSession(usage: GuestUsage = {}): Session {
   return {
     userId: GUEST_USER_ID,
     guest: true,
-    dailyLimit: usage.limit,
+    dailyLimit: usage.limit ?? Number.MAX_SAFE_INTEGER,
     async workspace(id) {
-      return id === DEMO_WORKSPACE_ID ? demoWorkspace() : undefined;
+      if (id === DEMO_WORKSPACE_ID) return demoWorkspace();
+      if (id === OWN_WORKSPACE_ID) return usage.own;
+      return undefined;
     },
     async runsToday() {
-      return usage.used;
+      return usage.used ?? 0;
     },
     async logRunStart(runId) {
       await usage.onStart?.(runId);

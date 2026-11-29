@@ -3,16 +3,16 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { demoSummary, loadDemoWorkspace } from '@/lib/client/demo';
+import { demoSummary, loadDemoWorkspace, type WorkspaceSummary } from '@/lib/client/demo';
 import { hasGuestRun } from '@/lib/client/storage';
-import type { WorkspaceSummary } from '@/lib/client/api';
 import { RunScreen } from '../run/run-screen';
 import { linkButton, Notice } from '../ui';
 import { useHydrated } from '../use-hydrated';
 import { JobStarter, statsLine } from '../workspace/workspace-ui';
+import { OwnCompany } from './own-company';
 
 /**
- * The public way in: the demo company, with no account. The address decides
+ * The way in: the demo company or your own, with no sign-in. The address decides
  * what shows: the run page for a run in progress or a kept one, otherwise the
  * list of jobs to pick from. The address never starts a run by itself; only a
  * click on this site does (see PendingJob in lib/client/storage).
@@ -21,7 +21,7 @@ export function TryScreen() {
   const params = useSearchParams();
   // run: a job was queued by a click. last: the run this browser kept. watch: a recording, which costs nothing to play.
   const running = params.has('run') || params.has('last') || params.has('watch');
-  return running ? <RunScreen guest /> : <TryLobby />;
+  return running ? <RunScreen /> : <TryLobby />;
 }
 
 function TryLobby() {
@@ -70,13 +70,15 @@ function TryLobby() {
           The demo company could not be loaded. Check your connection and reload the page.
         </Notice>
       ) : workspace ? (
-        <JobStarter workspace={workspace} guest />
+        <JobStarter workspace={workspace} />
       ) : (
         <p className="py-6 text-center text-muted">Loading the demo company…</p>
       )}
 
+      {hydrated ? <OwnCompany /> : null}
+
       <p className="text-sm text-muted">
-        Have a company of your own to model? <Link href="/sign-up" className="font-semibold text-accent underline">Create an account</Link> to upload its file, keep your runs and build a registry of badges. New to the idea? <Link href="/guide" className="font-semibold text-accent underline">Read the guide</Link>.
+        New to the idea? <Link href="/guide" className="font-semibold text-accent underline">Read the guide</Link>.
       </p>
     </div>
   );

@@ -42,8 +42,8 @@ If the AI model is busy, or the day's live runs are used up, the recording of th
 | Rule | How |
 | --- | --- |
 | An agentic solution, not a single prompt | Eight agents with distinct roles. Four of them choose their own tool calls. Their work passes through a pipeline, two parallel stages and a loop. |
-| Public or made-up data only | Every company, person and record is invented. Uploading a file needs a confirmation that it holds only made-up or public data. |
-| Live on a public address, usable with no login | The demo company runs with no account. Accounts are optional. |
+| Public or made-up data only | Every company, person and record in the demo is invented. A visitor can load a company file of their own only after ticking that it holds made-up or public data; the server refuses a run without that confirmation, refuses files that look like they hold keys, and flags likely personal details. |
+| Live on a public address, usable with no login | There is no sign-in at all, and no database. A visitor's last run is kept in their own browser. |
 | Works end to end | Every run ends in one of four defined states, and a failed live run hands over to a recording. |
 | The model key stays out of the code | It is read from server environment variables only. `.env.local` is ignored by git. |
 | Each agent's steps are shown | In the app during every run, and in the diagram in the [README](../README.md). |

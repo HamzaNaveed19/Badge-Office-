@@ -156,7 +156,7 @@ describe('POST /api/agents/<step>: every step is checked against the ticket, the
     const res = await agentCall(server, 'recruiter', run, 'a', recruiterInput(), other);
     expect(res.status).toBe(401);
     expect(res.body).toMatchObject({ ok: false, error: { code: 'TICKET_INVALID' }, ledgerEntries: [] });
-    expect(res.body.error!.message).toMatch(/different account/);
+    expect(res.body.error!.message).toMatch(/different session/);
     expect(provider.calls).toHaveLength(0);
   });
 

@@ -53,32 +53,29 @@ Three things make a recording honest:
 
 When a live run on the demo company cannot start or fails part way, `lib/replay/fallback.ts` works out where the recording should take up and what to tell the visitor.
 
-## Who is asking: accounts and guests
+## Who is asking
 
-The agent server (`lib/agents/server.ts`) never touches the database. It only calls the `Session` interface (`lib/agents/session.ts`): who is asking, their workspace, how many runs they started today.
+There is no sign-in and no database. The agent server (`lib/agents/server.ts`) only calls the `Session` interface (`lib/agents/session.ts`): who is asking, their workspace, how many runs they started today.
 
 | Caller | Session | What they may run |
 | --- | --- | --- |
-| A signed-in user | Built per request from the session cookie (`lib/db/session.ts`). Every query goes through the database's row level security | Their own workspaces |
-| A visitor with no account | `guestSession()` in `lib/agents/demo.ts` | The built-in demo company and nothing else |
-| Scripts and tests | `memorySession()` | Whatever they are given |
+| A web visitor | `guestSession()` in `lib/agents/demo.ts` | The built-in demo company (`demo`), or the file the request carries (`own`) |
+| Scripts and tests | `memorySession()` | Whatever workspace file they are given |
 
-A request for the demo company always takes the guest path, whether the visitor is signed in or not, and it never reaches the database. The demo company is the public file in `public/demo`, imported by the server at build time.
-
-Accounts use Supabase and are optional. The browser never talks to the database; every read and write goes through this app's own routes with the signed-in user's session, and there is no service key. `proxy.ts` keeps the session cookie fresh and redirects signed-out visitors away from account pages.
+Every request to `/api/run/start` and `/api/agents/*` takes the guest path (`lib/agents/guest-route.ts`). The demo company is the public file in `public/demo`, imported by the server at build time. A visitor's own company file is kept in their browser tab and sent in a `workspace` field with every request; the start request also carries `madeUp: true`, the visitor's confirmation that it holds only made-up or public data. The server checks the file each time with `checkWorkspaceFile` (`lib/workspace/check.ts`, the same check the browser runs) and stores nothing. Tickets are bound to the file's hash, so a step with a changed file is refused. The recording fallback applies only to the demo company.
 
 ## Where data lives
 
 | Data | Where | For how long |
 | --- | --- | --- |
 | The run in progress | State in the browser tab | Until the tab closes |
-| A guest's last run | The browser's local storage (`lib/client/storage.ts`) | Until the next run |
-| An account's workspaces, runs and badges | Supabase, one user's rows visible only to that user | Until deleted |
+| A visitor's last run | The browser's local storage (`lib/client/storage.ts`) | Until the next run |
+| A visitor's own company file | The browser tab's session storage, sent with each request | Until the tab closes |
 | The demo company | `public/demo/badge-office-demo-workspace.json` | In the repository |
 | Recorded runs | `public/recordings/*.json` | In the repository |
 | Model replies saved from real runs, for tests | `fixtures/llm/*.json` | In the repository |
 | Sandbox state during a test | Rebuilt from call events by `materialize()` | The run |
-| The day's count of guest runs | Supabase when configured, else server memory | A month |
+| The day's count of runs | Server memory | Until the instance restarts |
 | Rate limiters and token pacing | Server memory | Until the instance restarts |
 
 ## Two views of one run
@@ -125,7 +122,7 @@ These exist because live runs showed the need. Each is deterministic.
 
 - **Run tickets** (`lib/guard/ticket.ts`). Signed, expire after 30 minutes, cap the model calls of a run, and are tied to one caller and one workspace as it was at the start. A run holds one ticket per lane; calls on a lane are sequential, so each counter is exact even though lanes run in parallel.
 - **No replay.** The server remembers how many calls each lane of each run has spent and refuses a ticket that is more than one step behind. In memory: exact on one server, best effort across instances.
-- **Guests.** A signed cookie counts live runs per browser (`lib/guard/guest-pass.ts`). A count for all guests per day is kept in the database when one is configured (`lib/db/guest-counter.ts`), with a count in memory as its spare, so the demo never depends on the database.
+- **Visitors.** A signed cookie counts live runs per browser (`lib/guard/guest-pass.ts`). A count for all visitors per day is kept in server memory: exact on one server, best effort across instances.
 - **A run starts from a click.** On the public page a job is queued in the tab's session storage by a click, never by the address, so a shared or crawled link cannot spend model calls.
 - **Per-address rate limit** (`lib/guard/rate-limit.ts`), in memory.
 - **Input screening** (`lib/guard/input-screen.ts`): length, patterns that look like credentials, and signs of real personal data.

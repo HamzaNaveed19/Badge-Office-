@@ -143,7 +143,7 @@ export async function runProvisioner(input: ProvisionerInput, catalog: Catalog, 
   if (!input.previous) {
     let sentBack = false;
     const run = await runAgent(
-      { id: 'provisioner', version: PROVISIONER_VERSION, system: PROVISIONER_DRAFT_SYSTEM, maxTokens: 2200, schema: DraftSchema, prepare: prepareDraft },
+      { id: 'provisioner', version: PROVISIONER_VERSION, system: PROVISIONER_DRAFT_SYSTEM, maxTokens: 3500, schema: DraftSchema, prepare: prepareDraft },
       shared,
       ctx,
       {
@@ -177,7 +177,7 @@ export async function runProvisioner(input: ProvisionerInput, catalog: Catalog, 
   };
 
   const run = await runAgent(
-    { id: 'provisioner', version: PROVISIONER_VERSION, system: PROVISIONER_REVISE_SYSTEM, maxTokens: 1800, schema: RevisionSchema, prepare: prepareRevision },
+    { id: 'provisioner', version: PROVISIONER_VERSION, system: PROVISIONER_REVISE_SYSTEM, maxTokens: 3000, schema: RevisionSchema, prepare: prepareRevision },
     user,
     ctx,
     {

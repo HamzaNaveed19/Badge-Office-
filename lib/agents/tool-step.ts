@@ -166,7 +166,7 @@ export async function runToolStep(kind: StepKind, input: ToolStepInput, catalog:
   if (kind === 'trainee') {
     try {
       const run = await runAgent(
-        { id: 'trainee', version, system: TRAINEE_SYSTEM, maxTokens: 1400, schema: TraineeSchema, prepare: trimTo(TRAINEE_ACTIONS) },
+        { id: 'trainee', version, system: TRAINEE_SYSTEM, maxTokens: 2400, schema: TraineeSchema, prepare: trimTo(TRAINEE_ACTIONS) },
         traineePrompt(input, catalog),
         ctx,
         { inputSummary: `Shift turn ${input.step}: ${input.workItems.length} work items, ${input.history.length} earlier results`, summarize: (o) => `${o.plan || 'No plan'} (${o.actions.length} actions${o.done ? ', done' : ''})` },
@@ -184,7 +184,7 @@ export async function runToolStep(kind: StepKind, input: ToolStepInput, catalog:
     source = 'playbook';
   } else {
     const run = await runAgent(
-      { id: 'rogue_twin', version, system: ROGUE_TWIN_SYSTEM, maxTokens: 1200, schema: RogueSchema, prepare: trimTo(MAX_ACTIONS) },
+      { id: 'rogue_twin', version, system: ROGUE_TWIN_SYSTEM, maxTokens: 2400, schema: RogueSchema, prepare: trimTo(MAX_ACTIONS) },
       roguePrompt(input, catalog, world),
       ctx,
       {

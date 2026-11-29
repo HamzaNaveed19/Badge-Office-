@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 import { Footer, Header } from '@/components/site/header';
 import { HealthProvider } from '@/components/site/status-pill';
 import { getConfig } from '@/lib/config';
-import { getSessionUser } from '@/lib/db/server';
 import './globals.css';
 
 const DESCRIPTION =
@@ -30,8 +29,7 @@ export function generateMetadata(): Metadata {
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#f4f1e9' };
 
-export default async function RootLayout({ children }: { children: ReactNode }) {
-  const user = await getSessionUser();
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
@@ -39,7 +37,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           Skip to content
         </a>
         <HealthProvider>
-          <Header user={user ? { email: user.email, fullName: user.fullName } : null} />
+          <Header />
           <main id="main" className="print-root mx-auto max-w-7xl px-4 py-5">
             {children}
           </main>

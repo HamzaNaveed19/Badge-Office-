@@ -110,9 +110,9 @@ npm run dev                    # http://localhost:3000
 | `RUN_TICKET_SECRET` | A long random string. Required on Vercel or any host with several instances |
 | `APP_URL` | The app's public address |
 
-That is all the demo needs. **No database is required**: a visitor with no account runs the built-in demo company, and that run is kept in their browser.
+That is all the app needs. There is no database and no sign-in: a visitor runs the built-in demo company or a company file of their own, and their last run is kept in their own browser.
 
-Accounts are optional. They let a user upload a file that describes their own company and keep runs and badges. They need Supabase: see [supabase/README.md](supabase/README.md) and set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`.
+To rehearse an agent in your own company, copy [public/demo/badge-office-demo-workspace.json](public/demo/badge-office-demo-workspace.json), change it to describe your systems, tools, people and a few made-up records, and load it on `/try` after ticking that it holds only made-up or public data. The file is checked in the browser and again on the server, and every problem is reported as a sentence. It stays in that browser tab and is sent with each step of the run; the server stores none of it, and the run's tickets are tied to the file's fingerprint, so a changed file is refused mid-run. From a terminal, `npm run headless-run -- --workspace your-company.json --job <job id>` (or `--text "the job in plain words"`) does the same without the browser.
 
 To run with no model at all, set `LLM_PROVIDER=mock` and `MOCK_LLM_FIXTURE=refund-agent`: a "live" run then replays model replies saved from a real run.
 
@@ -128,8 +128,7 @@ To run with no model at all, set `LLM_PROVIDER=mock` and `MOCK_LLM_FIXTURE=refun
 | `npm run headless-run -- --job refund-agent` | One live run in the terminal. Add `--mock` for no model |
 | `npm run record-run -- --job refund-agent` | Record a live run for the page at `/try` |
 | `npm run live-smoke -- --job refund-agent --runs 5` | Several live runs, to measure reliability |
-| `npm run e2e -- --guest` | Drive a whole run over HTTP with no account, against a running app |
-| `npm run db:smoke` | Prove the database's access rules against a local Supabase |
+| `npm run e2e -- --base <url>` | Drive a whole run over HTTP, as a visitor would, against a running app. Add `--own` to carry a company file as a visitor's own |
 
 ## Tests
 
@@ -149,24 +148,25 @@ The app is a standard Next.js project and runs on Vercel as it is.
 
 1. Set the variables above in the host's environment. Never put the key in the code or the repository.
 2. Set `RUN_TICKET_SECRET`. Without it, on a host with several instances, the app refuses live runs and says why.
-3. Optional: a Supabase project for accounts, and `REPO_URL` to show a link to the source.
-4. Watch spending with the limits in `.env.example`: model calls per run, runs per browser, per address and per day for visitors with no account. `LIVE_MODE=off` stops live runs at once and leaves the recordings playing.
+3. Optional: `REPO_URL` to show a link to the source.
+4. Watch spending with the limits in `.env.example`: model calls per run, runs per browser, per address and per day. `LIVE_MODE=off` stops live runs at once and leaves the recordings playing.
 
 ## Keeping it safe
 
 | Risk | What stands in the way |
 | --- | --- |
 | The model key leaks | Every model call is made in a server route. The key lives only in server environment variables |
-| Somebody drains the model budget | A signed ticket caps the model calls of each run, and the server refuses a ticket that is well behind the newest one it has seen. Visitors with no account can only run the demo company, within limits per browser, per address and per day. A run starts only from a click, never from a link |
+| Somebody drains the model budget | A signed ticket caps the model calls of each run, and the server refuses a ticket that is well behind the newest one it has seen. Visitors run the demo company or their own file within one set of limits per browser, per address and per day. A run starts only from a click, never from a link |
 | An agent is talked into something | Text an agent reads is passed as data, never as instructions. No model output can allow a call |
-| Real data is uploaded | A file is refused without a confirmation that it holds only made-up or public data, refused if it appears to hold a credential, and flagged if it looks like it holds real personal details |
-| One account reads another's data | The browser never talks to the database, and the database refuses any row that is not the signed-in user's |
+| Secrets are typed into a job | Job descriptions and workspace files are refused if they appear to hold a credential, and flagged if they look like they hold real personal details |
+| One visitor reads another's data | The server stores nothing of a visitor's: no runs, badges or files. A run and any loaded company file are kept in the visitor's own browser |
+| Real company data is loaded | A company file is accepted only with a confirmation that it holds made-up or public data; the server refuses a run without it |
 
 ## Repository layout
 
 ```text
 app/                     pages and API routes (Next.js App Router)
-  try/                   the public page: the demo company, no account
+  try/                   the public page: the demo company or your own file, no sign-in
   for-judges/            the three-minute route for evaluators
   api/run/start          issues signed run tickets
   api/agents/[...agent]  one agent step per request
@@ -182,15 +182,13 @@ lib/
   ledger/                the hash-chained log
   replay/                recordings: recorder, player, the handover from a failed live run
   llm/                   the model provider, the mock, rate-limit pacing
-  guard/                 run tickets, rate limits, input screening, the no-account counters
-  db/                    accounts and storage (Supabase), optional
+  guard/                 run tickets, rate limits, input screening, the per-browser and per-day run counters
   ui/                    plain-language wording
 public/demo/             the demo company as a file
 public/recordings/       three recorded runs
 packages/badge-gateway/  the gateway as a module for your own agent
 fixtures/llm/            model replies saved from real runs, for the tests
 scripts/                 probe, headless run, record, smoke tests
-supabase/                the database schema
 tests/                   unit tests, whole-run tests, screen tests
 docs/                    specification, architecture, prompts, the page for judges
 ```

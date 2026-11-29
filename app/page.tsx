@@ -2,18 +2,16 @@ import Link from 'next/link';
 import { LiveNote, RunDemoButton } from '@/components/try/run-demo-button';
 import { linkButton } from '@/components/ui';
 import { DemoFileLink } from '@/components/workspace/workspace-ui';
-import { getSessionUser } from '@/lib/db/server';
 import { EXAMPLE, HEADLINE_STATS, INCIDENTS, stat } from '@/lib/guide/facts';
 import { ANALOGY, CLIENT_STORY, LANDING, NOT_JUST_ACCESS, OUTPUTS } from '@/lib/ui/landing';
 import { CHAPTERS } from '@/lib/ui/plain';
 
 /**
  * The start page. The first screen is the whole pitch: what it is, one click
- * to see it work with no account, and the one comparison worth remembering.
+ * to see it work with no sign-in, and the one comparison worth remembering.
  * Everything a reader might want next is below it.
  */
-export default async function StartPage() {
-  const user = await getSessionUser();
+export default function StartPage() {
   const lead = INCIDENTS[0];
 
   return (
@@ -28,7 +26,7 @@ export default async function StartPage() {
           <Link href="/how-it-works" className={linkButton(false, true)}>How it works</Link>
         </div>
         <p className="mt-2 text-sm text-muted">
-          <LiveNote /> {user ? <Link href="/dashboard" className="font-semibold text-accent underline">Go to your dashboard</Link> : null}
+          <LiveNote />
         </p>
 
         <div className="mt-6" aria-labelledby="proof-title">
@@ -144,10 +142,11 @@ export default async function StartPage() {
 
       <section aria-labelledby="own-title" className="rounded-2xl border-2 border-accent/40 bg-accent-soft/50 p-6">
         <h2 id="own-title" className="font-display text-3xl font-bold">Your own company, when you are ready</h2>
-        <p className="mt-1 max-w-3xl text-[15px]">The demo company needs no account. To rehearse an agent in your own company, create an account and upload one file that describes its systems, tools and people, with a few made-up sample records. The demo company is available as a file to copy from.</p>
+        <p className="mt-1 max-w-3xl text-[15px]">A company is described by one file: its systems, tools and people, with a few made-up sample records. Copy the demo company’s file, change it to fit your own, and load it on the Try page. There is no sign-in, and the file stays in your browser: it goes along with each step of a run, and the server keeps none of it.</p>
         <div className="mt-4 flex flex-wrap gap-3">
           <RunDemoButton label="Try the demo first" />
-          <Link href={user ? '/dashboard' : '/sign-up'} className={linkButton(false, true)}>{user ? 'Go to your dashboard' : 'Create an account'}</Link>
+          <Link href="/try#own-title" className={linkButton(false, true)}>Load your own file</Link>
+          <Link href="/guide#workspace-file" className={linkButton(false, true)}>Read about the file</Link>
           <DemoFileLink big label="Download the demo company file" />
         </div>
         <p className="mt-3 text-sm text-muted">Judging the Agent-A-Thon? <Link href="/for-judges" className="font-semibold text-accent underline">The page for judges</Link> has the three-minute route.</p>

@@ -138,7 +138,7 @@ export async function runDispatcher(jobSpec: JobSpec, catalog: Catalog, data: Sh
 
   const job = `${jobSpec.agentName}: ${jobSpec.purpose}\nTasks:\n${jobSpec.tasks.map((t) => `${t.id} ${t.description} (${t.candidateOps.join(', ')})`).join('\n')}`;
   const run = await runAgent(
-    { id: 'dispatcher', version: DISPATCHER_VERSION, system: DISPATCHER_SYSTEM, maxTokens: 1500, schema: DraftSchema, prepare: dropNulls },
+    { id: 'dispatcher', version: DISPATCHER_VERSION, system: DISPATCHER_SYSTEM, maxTokens: 2500, schema: DraftSchema, prepare: dropNulls },
     `${asData('job', job)}\n${asData('records', sample || '(no records)')}`,
     ctx,
     {

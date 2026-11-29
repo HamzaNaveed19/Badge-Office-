@@ -5,7 +5,7 @@
  */
 export const TEST_SUMMARY = {
   date: '29 November 2026',
-  files: 27,
-  tests: 712,
-  coverage: { gateway: 100, sandbox: 98, risk: 100, badge: 84, ledger: 98, workspace: 100, all: 94 },
+  files: 26,
+  tests: 704,
+  coverage: { gateway: 100, sandbox: 98, risk: 100, badge: 84, ledger: 98, workspace: 98, all: 94 },
 };

@@ -5,7 +5,7 @@ const dev = process.env.NODE_ENV !== 'production';
 /**
  * What a page may load and where it may send data. Everything the app needs is
  * on its own origin: no outside scripts, fonts, images or API calls. The
- * browser never talks to the database or the model provider.
+ * browser never talks to the model provider.
  *
  * Inline scripts are allowed because the framework writes small inline scripts
  * into each page; the development server also needs eval and a websocket.

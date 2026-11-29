@@ -1,16 +1,12 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { Guide } from '@/components/guide/guide';
-import { WorkspaceContents } from '@/components/workspace/workspace-ui';
-import type { WorkspaceDetail } from '@/lib/client/api';
 import { EXAMPLE, FACTS_CHECKED, HEADLINE_STATS, INCIDENTS, STATS, TRENDS, stat, type Source } from '@/lib/guide/facts';
 import { clearedShare, currentBadge } from '@/lib/orchestrator/state';
 import { describeBound } from '@/lib/risk/bound';
 import { describeImpact } from '@/lib/sandbox/impact';
 import { comparison } from '@/lib/ui/plain';
-import { workspaceHash, workspaceStats, workspaceToFile } from '@/lib/workspace/schema';
 import { headlessRun } from '@/scripts/headless-run';
-import { loadWorkspaceFile } from '@/scripts/_workspace';
 
 /**
  * The guide is the first thing a newcomer reads, so it is held to two rules:
@@ -24,7 +20,7 @@ vi.mock('next/link', () => ({
 
 /** React marks the joins between text and values with empty comments; a reader never sees them. */
 const text = (markup: string) => markup.replace(/<!-- -->/g, '');
-const html = () => text(renderToString(<Guide signedIn={false} />));
+const html = () => text(renderToString(<Guide />));
 
 const sources = (): Source[] => [...STATS.map((s) => s.source), ...TRENDS.map((t) => t.source), ...INCIDENTS.flatMap((i) => i.sources)];
 
@@ -71,27 +67,20 @@ describe('the guide page', () => {
     expect(page).not.toMatch(/lorem ipsum/i);
   });
 
-  it('sends a newcomer straight to the demo, which needs no account, and keeps an account optional', () => {
+  it('sends a newcomer straight to the demo, which needs no account', () => {
     const page = html();
     // Every screen of the guide offers the way out: try it, with no account.
     expect(page).toContain('Try it now, no account');
     expect(page).toContain('href="/try"');
     expect(page).toContain('/demo/badge-office-demo-workspace.json');
-    // An account is offered, never required, and the first step is not "create an account".
-    expect(page).toContain('href="/sign-up"');
     expect(page).toContain('Open the demo company');
-    expect(page).not.toContain('Create an account</h3>');
     expect(page).toMatch(/Do I need an account\?/);
   });
 
-  it('a signed-in reader can skip the guide and go to the dashboard', () => {
-    const page = text(renderToString(<Guide signedIn />));
-    expect(page).toContain('Skip the guide');
-    expect(page).toContain('href="/dashboard"');
-  });
-
   it('does not describe anything the app no longer has', () => {
-    expect(html()).not.toMatch(/recorded tour|watch a recorded run|pretend company|localStorage/i);
+    const page = html();
+    expect(page).not.toMatch(/recorded tour|watch a recorded run|pretend company|localStorage/i);
+    expect(page).not.toMatch(/href="\/(sign-up|sign-in|dashboard|workspaces|registry|account)|create an account|upload/i);
   });
 });
 
@@ -147,25 +136,5 @@ describe('the worked example matches a real run of the demo file', () => {
     const bound = describeBound(currentBadge(state)!.residualRisk);
     expect(bound).toBe('up to $1,500 a day, 58 confidential records a day, 50 external messages a day, nothing destructive');
     for (const part of ['$1,500', '58 confidential records', '50 messages outside the company', 'nothing destructive']) expect(EXAMPLE.worstAfter).toContain(part);
-  });
-});
-
-describe('what is in a workspace, shown to a person', () => {
-  it('lists systems with their owners, tools with plain risk labels, and the records', () => {
-    const workspace = loadWorkspaceFile();
-    const stats = workspaceStats(workspace);
-    const detail: WorkspaceDetail = {
-      id: 'w1', name: stats.company, companyName: stats.company, source: 'upload', stats,
-      jobs: workspace.jobs.map((j) => ({ id: j.id, name: j.name })), confirmed: true, hasRecords: true,
-      createdAt: '2026-11-19T10:00:00.000Z', updatedAt: '2026-11-19T10:00:00.000Z',
-      hash: workspaceHash(workspace), file: workspaceToFile(workspace), warnings: [], confirmedTools: [],
-    };
-    const page = text(renderToString(<WorkspaceContents detail={detail} />));
-    expect(page).toContain('Systems and their owners (10)');
-    expect(page).toContain('Tools an agent could use (45)');
-    expect(page).toContain('Sample records (554)');
-    for (const label of ['Moves money', 'Cannot be undone', 'Most sensitive', 'Reaches outside']) expect(page).toContain(label);
-    expect(page).not.toContain('nobody named');
-    expect(page).not.toMatch(/undefined|NaN|\[object Object\]/);
   });
 });

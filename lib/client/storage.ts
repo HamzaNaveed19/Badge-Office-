@@ -2,16 +2,46 @@ import type { Catalog } from '../catalog/schema';
 import type { RunState } from '../orchestrator/state';
 
 /**
- * What is kept in the browser. For a signed-in user that is only small
- * conveniences: workspaces, runs and badges are stored in the account's
- * database through the server (see lib/client/api.ts). A visitor with no
- * account has nowhere else to keep anything, so their last run on the demo
- * company is kept here too.
+ * What is kept in the browser. The server stores nothing of a visitor's, so
+ * their last run on the demo company is kept here, with a few conveniences.
  */
 
-const KEYS = { reviewer: 'badge-office:reviewer', pendingJob: 'badge-office:pending-job', guestRun: 'badge-office:guest-run' } as const;
+const KEYS = { reviewer: 'badge-office:reviewer', pendingJob: 'badge-office:pending-job', guestRun: 'badge-office:guest-run', ownFile: 'badge-office:own-workspace' } as const;
 
-/** The last run a visitor with no account made, as it stood when it was last written. */
+/**
+ * A company file of the visitor's own, kept for this tab only so that it
+ * survives the step to the run page and a reload. False when it does not fit.
+ */
+export function saveOwnFile(file: unknown): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    window.sessionStorage.setItem(KEYS.ownFile, JSON.stringify(file));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadOwnFile(): unknown {
+  if (typeof window === 'undefined') return undefined;
+  try {
+    const raw = window.sessionStorage.getItem(KEYS.ownFile);
+    return raw ? (JSON.parse(raw) as unknown) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function clearOwnFile(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(KEYS.ownFile);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+/** The last run a visitor made, as it stood when it was last written. */
 export interface GuestRun {
   state: RunState;
   catalog?: Catalog;

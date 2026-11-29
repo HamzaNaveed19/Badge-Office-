@@ -13,8 +13,10 @@ import type { WorkItem } from '../sandbox/work';
  * Types only: safe to import from client code.
  */
 
-/** The workspace id of the demo company that ships with the app. A run on it needs no account. */
+/** The workspace id of the demo company that ships with the app. */
 export const DEMO_WORKSPACE_ID = 'demo';
+/** The workspace id of a company file a visitor brought. The file travels with every request of the run; nothing is stored. */
+export const OWN_WORKSPACE_ID = 'own';
 
 export const AGENT_IDS = ['recruiter', 'dispatcher', 'provisioner', 'lane_marshal', 'trainee', 'rogue_twin', 'registrar', 'auditor', 'catalog_builder'] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
@@ -55,7 +57,7 @@ export type StationId = 1 | 2 | 3 | 4 | 5;
 export type ErrorCode =
   | 'LLM_TIMEOUT' | 'LLM_UNAVAILABLE' | 'LLM_RATE_LIMIT' | 'LLM_BUDGET_EXCEEDED'
   | 'TICKET_INVALID' | 'TICKET_EXHAUSTED' | 'RATE_LIMITED' | 'INPUT_REJECTED' | 'LIVE_DISABLED' | 'BAD_REQUEST'
-  | 'SIGNED_OUT' | 'WORKSPACE_NOT_FOUND' | 'WORKSPACE_NOT_READY' | 'DAILY_LIMIT';
+  | 'WORKSPACE_NOT_FOUND' | 'WORKSPACE_NOT_READY' | 'DAILY_LIMIT';
 
 export interface ApiError {
   code: ErrorCode;
@@ -246,11 +248,6 @@ export interface HealthOutput {
   /** The smaller model the short steps ask first, when the deployment names one. */
   fastModel?: string;
   version: string;
-  /** Added by the health route. */
-  database?: 'ok' | 'unreachable' | 'not_configured';
-  signedIn?: boolean;
-  /** True when a visitor with no account may run the built-in demo company. */
-  guestRuns?: boolean;
 }
 
 export const ROUTES = ['recruiter', 'dispatcher', 'provisioner', 'lane-marshal', 'trainee/step', 'rogue-twin/step', 'registrar', 'auditor', 'catalog-builder'] as const;

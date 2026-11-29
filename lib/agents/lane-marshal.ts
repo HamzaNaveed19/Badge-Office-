@@ -52,7 +52,7 @@ export async function runLaneMarshal(input: LaneMarshalInput, catalog: Catalog, 
   const roles = [...new Set(catalog.systems.map((s) => s.ownerRole))].join(', ');
 
   const run = await runAgent(
-    { id: 'lane_marshal', version: LANE_MARSHAL_VERSION, system: LANE_MARSHAL_SYSTEM, maxTokens: 1000, schema: LanesSchema, prepare: dropNulls },
+    { id: 'lane_marshal', version: LANE_MARSHAL_VERSION, system: LANE_MARSHAL_SYSTEM, maxTokens: 1600, schema: LanesSchema, prepare: dropNulls },
     `${asData('grants', lines)}\n${asData('roles', roles)}\nAgent: ${input.jobSpec.agentName}. ${input.jobSpec.purpose}`,
     ctx,
     {

@@ -3,9 +3,9 @@ import { workspaceHash, type Workspace } from '../workspace/schema';
 
 /**
  * Who is making a request, and what the server may read and record for them.
- * The routes build one from the signed-in user's database session; scripts and
- * tests use the in-memory one below. The agent server itself never talks to a
- * database.
+ * The routes use the guest session in ./demo, which holds the demo company and
+ * any company file the request carried; scripts and tests use the in-memory
+ * one below, which can run any workspace file they are given.
  */
 
 export interface StoredWorkspace {
@@ -20,9 +20,9 @@ export interface StoredWorkspace {
 
 export interface Session {
   userId: string;
-  /** True for a visitor with no account. A guest may run the built-in demo company and nothing else. */
+  /** True for a web visitor, who may run the demo company or a company file they carry. */
   guest?: boolean;
-  /** Runs this caller may start in a day, when it differs from the signed-in allowance. */
+  /** Runs this caller may start in a day, when it differs from the configured default. */
   dailyLimit?: number;
   /** The user's workspace, or undefined when it does not exist or is not theirs. */
   workspace(id: string): Promise<StoredWorkspace | undefined>;

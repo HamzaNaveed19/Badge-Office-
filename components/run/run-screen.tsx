@@ -1,20 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AGENTS, DEMO_WORKSPACE_ID, STATIONS, type AgentId, type StationId } from '@/lib/agents/protocol';
+import { AGENTS, DEMO_WORKSPACE_ID, OWN_WORKSPACE_ID, STATIONS, type AgentId, type StationId } from '@/lib/agents/protocol';
 import { APPETITE_IDS, STATUS_LABEL, type AppetiteId } from '@/lib/badge/schema';
-import { api, ApiFailure, signInUrl } from '@/lib/client/api';
 import { loadDemoWorkspace } from '@/lib/client/demo';
 import { loadRecording } from '@/lib/client/recordings';
-import { loadGuestRun, loadPendingJob, savePendingJob } from '@/lib/client/storage';
+import { loadGuestRun, loadOwnFile, loadPendingJob, savePendingJob } from '@/lib/client/storage';
 import { currentBadge, type RunState } from '@/lib/orchestrator/state';
 import { takeOverPlan } from '@/lib/replay/fallback';
 import { hasRecording } from '@/lib/replay/recording';
 import { APPETITE_LABEL } from '@/lib/risk/appetite';
 import { CHAPTERS } from '@/lib/ui/plain';
-import { parseWorkspaceFile } from '@/lib/workspace/schema';
+import { checkWorkspaceFile } from '@/lib/workspace/check';
+import type { Workspace } from '@/lib/workspace/schema';
 import { StatusPill } from '../site/status-pill';
 import { Button, cx, DecisionTag, Notice, SectionTitle, shortDate } from '../ui';
 import { useStoredChoice } from '../use-hydrated';
@@ -73,33 +73,21 @@ function ModeToggle({ mode, onChange }: { mode: ViewMode; onChange: (m: ViewMode
   );
 }
 
+/** Nothing is stored on the server: the run is kept in the browser. */
 const SAVE_TEXT: Record<SaveStatus, string> = {
-  idle: '',
-  saving: 'Saving…',
-  saved: 'Saved to your account',
-  error: 'Could not save. It will be tried again at the next step.',
-};
-
-/** A visitor with no account has no account to save to: the run is kept in the browser. */
-const GUEST_SAVE_TEXT: Record<SaveStatus, string> = {
   idle: '',
   saving: '',
   saved: 'Kept in this browser',
   error: 'Too large to keep in this browser. It stays on this page until you leave it.',
 };
 
-/** Where a guest's run lives in the address bar, so a reload shows the kept run instead of starting a new one. */
-const GUEST_LAST = 'last=1';
+/** Where the run lives in the address bar, so a reload shows the kept run instead of starting a new one. */
+const LAST_RUN = 'last=1';
 
-/**
- * The run page. With `guest`, it runs the built-in demo company for a visitor
- * with no account: nothing is read from or written to an account, and the
- * visitor is never sent to the sign-in page.
- */
-export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
+/** The run page. It runs the built-in demo company, live or from a recording, or a company file of the visitor's own. */
+export function RunScreen() {
   // Only the text of the query matters: the object itself may change between renders.
   const query = useSearchParams().toString();
-  const router = useRouter();
   const run = useRun();
   const { state, pace, start, startRecording, restore, showEmpty, recorded } = run;
   const [mode, setMode] = useStoredChoice<ViewMode>('badge-office:view', 'simple', VIEW_MODES);
@@ -108,7 +96,7 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
   const [ledgerOpen, setLedgerOpen] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
 
-  // Do what the address asks for: show a saved run, or start a new one on a workspace.
+  // Do what the address asks for: play a recording, start a queued job, or show the kept run.
   // The work waits one tick, so a development double-mount never starts two runs.
   const startedFor = useRef<string | undefined>(undefined);
 
@@ -139,91 +127,65 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
       if (startedFor.current === query) return;
       startedFor.current = query;
       const params = new URLSearchParams(query);
-      const runId = params.get('id');
-      const workspaceId = params.get('workspace');
-      const appetite = isAppetite(params.get('appetite')) ? (params.get('appetite') as AppetiteId) : 'balanced';
 
       const work = async () => {
-        if (guest) {
-          // A recording costs nothing to play, so the address may ask for one.
-          const watch = params.get('watch');
-          if (watch) {
-            if (!hasRecording(watch)) {
-              setProblem('There is no recording of that job. Pick a job to run instead.');
-              return;
-            }
-            const [recording, workspace] = await Promise.all([loadRecording(watch), loadDemoWorkspace()]);
-            startRecording(recording, workspace.catalog, { stepMode: params.get('step') === '1' });
+        // A recording costs nothing to play, so the address may ask for one.
+        const watch = params.get('watch');
+        if (watch) {
+          if (!hasRecording(watch)) {
+            setProblem('There is no recording of that job. Pick a job to run instead.');
             return;
           }
-          // A guest's run starts only from a job queued by a click in this tab, never from the address.
-          const queued = loadPendingJob();
-          const pending = queued && queued.workspaceId === DEMO_WORKSPACE_ID && (queued.jobId || queued.jobText) ? queued : undefined;
-          if (!pending) {
-            // Nothing to start: show the run this browser kept, if there is one.
-            const kept = loadGuestRun();
-            if (kept) restore(kept.state, kept.catalog);
-            else showEmpty();
-            return;
-          }
-          // Used once: a reload of this page must not start the job again.
-          savePendingJob(undefined);
-          const workspace = await loadDemoWorkspace();
-          start({
-            workspaceId: DEMO_WORKSPACE_ID,
-            workspace,
-            jobId: pending.jobId,
-            jobText: pending.jobText,
-            appetite: isAppetite(pending.appetite) ? pending.appetite : 'balanced',
-            stepMode: !!pending.stepMode,
-            guest: true,
-            onEnd: (final) => {
-              if (final.phase === 'failed') takeOver(pending.jobId, final);
-            },
-          });
+          const [recording, workspace] = await Promise.all([loadRecording(watch), loadDemoWorkspace()]);
+          startRecording(recording, workspace.catalog, { stepMode: params.get('step') === '1' });
           return;
         }
-        if (runId) {
-          const saved = await api.getRun(runId);
-          restore(saved.state, saved.catalog);
+        // A live run starts only from a job queued by a click in this tab, never from the address.
+        const queued = loadPendingJob();
+        const known = queued?.workspaceId === DEMO_WORKSPACE_ID || queued?.workspaceId === OWN_WORKSPACE_ID;
+        const pending = queued && known && (queued.jobId || queued.jobText) ? queued : undefined;
+        if (!pending) {
+          // Nothing to start: show the run this browser kept, if there is one.
+          const kept = loadGuestRun();
+          if (kept) restore(kept.state, kept.catalog);
+          else showEmpty();
           return;
         }
-        if (workspaceId) {
-          const detail = await api.getWorkspace(workspaceId);
-          const parsed = parseWorkspaceFile(detail.file);
-          if (!parsed.ok) {
-            setProblem('This workspace no longer passes the checks. Open it and upload the file again.');
+        // Used once: a reload of this page must not start the job again.
+        savePendingJob(undefined);
+        const own = pending.workspaceId === OWN_WORKSPACE_ID;
+        let workspace: Workspace;
+        let carry: unknown;
+        if (own) {
+          carry = loadOwnFile();
+          const checked = carry === undefined ? undefined : checkWorkspaceFile(carry);
+          if (!checked?.ok) {
+            setProblem('Your company file is no longer in this tab. Load it again on the Try page.');
             return;
           }
-          const jobId = params.get('job') ?? undefined;
-          const pending = jobId ? undefined : loadPendingJob();
-          const jobText = pending && pending.workspaceId === workspaceId ? pending.jobText : undefined;
-          if (!jobId && !jobText) {
-            setProblem('No job was chosen for this run. Go back and pick a job or describe one.');
-            return;
-          }
-          start({ workspaceId, workspace: parsed.workspace, jobId, jobText, appetite: isAppetite(pending?.appetite) ? pending.appetite : appetite, stepMode: params.get('step') === '1' });
-          // The typed job has been used: a later visit to this address must not start it again.
-          savePendingJob(undefined);
-          return;
+          workspace = checked.workspace;
+        } else {
+          workspace = await loadDemoWorkspace();
         }
-        const runs = await api.listRuns();
-        if (runs[0]) {
-          const saved = await api.getRun(runs[0].id);
-          restore(saved.state, saved.catalog);
-        } else showEmpty();
+        start({
+          workspaceId: pending.workspaceId,
+          workspace,
+          jobId: pending.jobId,
+          jobText: pending.jobText,
+          appetite: isAppetite(pending.appetite) ? pending.appetite : 'balanced',
+          stepMode: !!pending.stepMode,
+          ...(own ? { carry } : {}),
+          onEnd: (final) => {
+            // The recordings are of the demo company only.
+            if (final.phase === 'failed' && !own) takeOver(pending.jobId, final);
+          },
+        });
       };
 
-      work().catch((err: unknown) => {
-        if (!guest && err instanceof ApiFailure && err.status === 401) {
-          router.replace(signInUrl(`/run${query ? `?${query}` : ''}`));
-          return;
-        }
-        setProblem(err instanceof ApiFailure ? err.message : 'The page could not load what it needs. Check your connection and try again.');
-      });
+      work().catch(() => setProblem('The page could not load what it needs. Check your connection and try again.'));
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [guest, query, router, start, startRecording, takeOver, restore, showEmpty]);
+  }, [query, start, startRecording, takeOver, restore, showEmpty]);
 
   const done = state.phase === 'done';
   const active = state.phase === 'running' || state.phase === 'awaiting_review' || state.phase === 'awaiting_signature';
@@ -233,11 +195,10 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
   // A recording keeps its own address: reloading it simply plays it again.
   useEffect(() => {
     if (!state.runId || !active || recorded) return;
-    const want = guest ? GUEST_LAST : `id=${state.runId}`;
-    if (startedFor.current === want) return;
-    startedFor.current = want;
-    window.history.replaceState(null, '', `${guest ? '/try' : '/run'}?${want}`);
-  }, [guest, state.runId, active, recorded]);
+    if (startedFor.current === LAST_RUN) return;
+    startedFor.current = LAST_RUN;
+    window.history.replaceState(null, '', `/try?${LAST_RUN}`);
+  }, [state.runId, active, recorded]);
 
   // A live run is driven from this tab: closing or reloading it ends the run, so ask first.
   useEffect(() => {
@@ -267,18 +228,19 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
   const steps = agent ? state.steps.filter((s) => s.agent === agent) : view === 'result' ? [] : state.steps.filter((s) => s.station === view);
   const working = Object.entries(state.agents).filter(([, a]) => a.status === 'working').map(([id]) => AGENTS[id as AgentId].name);
   const stationName = STATIONS.find((s) => s.id === state.station)?.name;
-  const again = guest ? '/try' : state.workspaceId ? `/workspaces/${state.workspaceId}` : '/dashboard';
-  const saveText = (guest ? GUEST_SAVE_TEXT : SAVE_TEXT)[run.saveStatus];
+  const again = '/try';
+  const saveText = SAVE_TEXT[run.saveStatus];
+  const recordingOfThisJob = state.workspaceId === DEMO_WORKSPACE_ID && hasRecording(state.jobId);
 
   if (state.phase === 'idle') {
     return (
       <div className="mx-auto max-w-2xl space-y-4 py-10 text-center">
         <h1 className="font-display text-3xl font-bold">{problem ? 'This run could not start' : run.empty ? 'No runs yet' : 'Loading…'}</h1>
         {problem ? <Notice tone="warn" role="alert">{problem}</Notice> : null}
-        {run.empty ? <p className="text-muted">A run takes an AI agent’s job through five steps and ends with a signed badge. {guest ? 'Pick a job on the demo company to start one.' : 'Start one from a workspace.'}</p> : null}
+        {run.empty ? <p className="text-muted">A run takes an AI agent’s job through five steps and ends with a signed badge. Pick a job on the demo company to start one.</p> : null}
         {run.empty || problem ? (
           <div className="flex flex-wrap justify-center gap-2">
-            <Link href={guest ? '/try' : '/dashboard'} className="inline-flex items-center rounded-lg border border-accent bg-accent px-5 py-3 font-semibold text-white">{guest ? 'Pick a job to run' : 'Go to your dashboard'}</Link>
+            <Link href="/try" className="inline-flex items-center rounded-lg border border-accent bg-accent px-5 py-3 font-semibold text-white">Pick a job to run</Link>
             <Link href="/guide" className="inline-flex items-center rounded-lg border border-line bg-card px-5 py-3 font-semibold hover:bg-sunk">Read the guide</Link>
           </div>
         ) : null}
@@ -328,14 +290,14 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
                     <Button size="sm" onClick={() => run.setPaused(!run.paused)} aria-pressed={run.paused}>{run.paused ? 'Resume' : 'Pause'}</Button>
                   </>
                 ) : null}
-                {guest ? <Link href="/try" className="font-semibold underline">Run it live instead</Link> : null}
+                <Link href="/try" className="font-semibold underline">Run it live instead</Link>
               </span>
             </div>
           ) : active ? (
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-line bg-card px-3 py-2 text-sm">
               <span className="text-muted">
                 <strong className="text-ink">This is a live run.</strong> Each step waits for a real AI model, so the whole run usually takes two to four minutes. Keep this tab open.
-                {guest && hasRecording(state.jobId) ? <> Short on time? <Link href={`/try?watch=${state.jobId}`} className="font-semibold text-accent underline">Watch the recording of this job instead (about a minute)</Link>.</> : null}
+                {recordingOfThisJob ? <> Short on time? <Link href={`/try?watch=${state.jobId}`} className="font-semibold text-accent underline">Watch the recording of this job instead (about a minute)</Link>.</> : null}
               </span>
               <label className="inline-flex cursor-pointer items-center gap-1.5">
                 <input type="checkbox" checked={pace.stepMode} onChange={(e) => run.setStepMode(e.target.checked)} className="h-4 w-4" />
@@ -352,18 +314,14 @@ export function RunScreen({ guest = false }: { guest?: boolean } = {}) {
             </Notice>
           ) : null}
 
-          {guest && !active && !recorded ? (
-            <p className="text-sm text-muted">
-              You are on the demo company with no account, so this run is kept in this browser only. <Link href="/sign-up" className="font-semibold text-accent underline">Create an account</Link> to keep runs and badges, and to bring your own company.
-            </p>
-          ) : null}
+          {!active && !recorded ? <p className="text-sm text-muted">Nothing of this run is stored on the server: it is kept in this browser only.</p> : null}
           {state.banner ? <Notice tone={state.banner.tone} role="alert">{state.banner.text}</Notice> : null}
           {state.phase === 'failed' ? (
             <Notice tone="error" role="alert">
               <p><strong>The run stopped before the end.</strong> {state.error?.message ?? state.endReason}</p>
               <p className="mt-1">
                 Everything up to this point is kept and stays viewable. <Link href={again} className="font-semibold underline">Start a new run</Link> when you are ready
-                {guest && !hasRecording(state.jobId) ? <>, or <Link href="/try?watch=refund-agent" className="font-semibold underline">watch a recorded run of the Refund Agent</Link> to see a whole run now</> : null}.
+                {!recordingOfThisJob ? <>, or <Link href="/try?watch=refund-agent" className="font-semibold underline">watch a recorded run of the Refund Agent</Link> to see a whole run now</> : null}.
               </p>
             </Notice>
           ) : null}

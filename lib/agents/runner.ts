@@ -99,7 +99,9 @@ export async function runAgent<T>(def: AgentDef<T>, user: string, ctx: AgentCtx,
     ctx.meta.latencyMs = (ctx.meta.latencyMs ?? 0) + reply.latencyMs;
     ctx.meta.waitedMs = (ctx.meta.waitedMs ?? 0) + reply.waitedMs;
 
-    const parsed = parseReply(reply.text, def.schema, def.prepare);
+    const parsed: ReturnType<typeof parseReply<T>> = reply.text.trim() || !reply.finishReason || reply.finishReason === 'stop'
+      ? parseReply(reply.text, def.schema, def.prepare)
+      : { ok: false, errors: `- the model returned an empty reply (finish reason: ${reply.finishReason})` };
     const problems = parsed.ok ? opts.check?.(parsed.value) : parsed.errors;
     const stated = parsed.ok ? ((parsed.value as { confidence?: Confidence }).confidence ?? 'medium') : 'low';
     const confidence = attempt === 0 ? stated : lower(stated);

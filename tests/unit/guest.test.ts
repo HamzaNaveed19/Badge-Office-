@@ -1,15 +1,16 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DEMO_WORKSPACE_ID, GUEST_USER_ID, asksForDemo, demoWorkspace, guestSession } from '@/lib/agents/demo';
-import { GUEST_DAY_FULL, guestStart } from '@/lib/agents/guest-route';
+import { DEMO_WORKSPACE_ID, GUEST_USER_ID, OWN_WORKSPACE_ID, asksForDemo, demoWorkspace, guestSession } from '@/lib/agents/demo';
+import { GUEST_DAY_FULL, guestStart, guestStep } from '@/lib/agents/guest-route';
+import { MADE_UP_MISSING, checkWorkspaceFile } from '@/lib/workspace/check';
 import type { ErrorCode } from '@/lib/agents/protocol';
 import { getConfig, misconfigured } from '@/lib/config';
-import { REST_AFTER_FAILURE_MS, databaseGuestMeter, guestMeterFor, withSpare } from '@/lib/db/guest-counter';
 import { GUEST_PASS_COOKIE, dayOf, guestPassCookie, memoryGuestMeter, readGuestPass } from '@/lib/guard/guest-pass';
 import { MockProvider } from '@/lib/llm/mock';
 import { verifyBadgeHash } from '@/lib/badge/schema';
 import { verifyChain } from '@/lib/ledger/ledger';
 import { workspaceHash } from '@/lib/workspace/schema';
-import { DEMO, DEMO_ID, DEMO_START, agentCall, decodeTicket, demoJob, drive, makeServer, openRun, testConfig, testSession } from '../helpers';
+import { DEMO, DEMO_ID, DEMO_PATH, DEMO_START, agentCall, decodeTicket, demoJob, drive, makeServer, openRun, testConfig, testSession } from '../helpers';
 
 const SECRET = 'test-ticket-secret';
 const NOON = Date.UTC(2026, 10, 29, 12, 0, 0);
@@ -46,7 +47,7 @@ describe('the built-in demo company', () => {
   });
 });
 
-describe('the guest session: a visitor with no account', () => {
+describe('the guest session: a web visitor', () => {
   it('holds the demo company and no other workspace', async () => {
     const guest = guestSession();
     expect(guest.userId).toBe(GUEST_USER_ID);
@@ -74,12 +75,12 @@ describe('the guest session: a visitor with no account', () => {
     const server = makeServer();
     expect(refusal(await server.start(DEMO_START, { session: guestSession() }))).toMatchObject({ status: 404, code: 'WORKSPACE_NOT_FOUND' });
     const setup = refusal(await server.start({ setup: true }, { session: guestSession() }));
-    expect(setup).toMatchObject({ status: 401, code: 'SIGNED_OUT' });
-    expect(setup.message).toMatch(/account/);
-    expect(refusal(await server.start({ setup: true, workspaceId: DEMO_WORKSPACE_ID }, { session: guestSession() }))).toMatchObject({ status: 401, code: 'SIGNED_OUT' });
+    expect(setup).toMatchObject({ status: 400, code: 'BAD_REQUEST' });
+    expect(setup.message).toMatch(/workspace file/);
+    expect(refusal(await server.start({ setup: true, workspaceId: DEMO_WORKSPACE_ID }, { session: guestSession() }))).toMatchObject({ status: 400, code: 'BAD_REQUEST' });
   });
 
-  it("a guest's ticket does not work for a signed-in user, and a user's ticket does not work for a guest", async () => {
+  it("a guest's ticket does not work for another session, and another session's ticket does not work for a guest", async () => {
     const server = makeServer();
     const guestRun = await openRun(server, GUEST_START, guestSession());
     const asUser = await server.agent('recruiter', { ticket: guestRun.tickets.a, runId: guestRun.runId, input: recruiterInput(DEMO_WORKSPACE_ID) }, { session: testSession() });
@@ -93,7 +94,7 @@ describe('the guest session: a visitor with no account', () => {
     expect(refusal(elsewhere)).toMatchObject({ status: 401, code: 'TICKET_INVALID' });
   });
 
-  it('runs a whole job to a signed badge with no account and no model', async () => {
+  it('runs a whole job to a signed badge with no sign-in and no model', async () => {
     const { state } = await drive({ session: guestSession(), workspaceId: DEMO_WORKSPACE_ID });
     expect(state.phase).toBe('done');
     expect(state.workspaceId).toBe(DEMO_WORKSPACE_ID);
@@ -159,8 +160,8 @@ describe('the guest meter: live runs by all guests in a day', () => {
   });
 });
 
-describe('starting a run with no account (POST /api/run/start for the demo company)', () => {
-  const config = (patch: Partial<ReturnType<typeof getConfig>['guest']> = {}) => testConfig({ guest: { enabled: true, runsPerBrowserPerDay: 2, runsPerDay: 3, ...patch } });
+describe('starting a run (POST /api/run/start for the demo company)', () => {
+  const config = (patch: Partial<ReturnType<typeof getConfig>['guest']> = {}) => testConfig({ guest: { runsPerBrowserPerDay: 2, runsPerDay: 3, ...patch } });
   const request = (cookie: string | null = null, now = NOON) => ({ cookie, address: 'office', secure: false, now });
 
   it('starts the run, counts it for this browser and for the day, and hands back the cookie', async () => {
@@ -212,91 +213,92 @@ describe('starting a run with no account (POST /api/run/start for the demo compa
     expect(await meter.count(NOON)).toBe(0);
   });
 
-  it('is on by default, with small limits that the environment can change', () => {
-    expect(getConfig({}).guest).toEqual({ enabled: true, runsPerBrowserPerDay: 3, runsPerDay: 25 });
-    expect(getConfig({ GUEST_MODE: 'off', GUEST_RUNS_PER_BROWSER_PER_DAY: '9', GUEST_RUNS_PER_DAY: '400' }).guest).toEqual({ enabled: false, runsPerBrowserPerDay: 9, runsPerDay: 400 });
+  it('has small limits by default that the environment can change', () => {
+    expect(getConfig({}).guest).toEqual({ runsPerBrowserPerDay: 5, runsPerDay: 25 });
+    expect(getConfig({ GUEST_RUNS_PER_BROWSER_PER_DAY: '9', GUEST_RUNS_PER_DAY: '400' }).guest).toEqual({ runsPerBrowserPerDay: 9, runsPerDay: 400 });
   });
 });
 
-describe('the day’s count kept in the database, with the count in memory as its spare', () => {
-  /** A stand-in for the database: the two counting functions, and a switch that makes them fail. */
-  const fakeDb = () => {
-    const rows = new Map<string, number>();
-    const state = { down: false, calls: [] as string[] };
-    const rpc = (fn: string, args: { p_day: string }) => ({
-      abortSignal: async () => {
-        state.calls.push(`${fn}:${args.p_day}`);
-        if (state.down) return { data: null, error: { message: 'connection refused' } };
-        if (fn === 'guest_run_started') rows.set(args.p_day, (rows.get(args.p_day) ?? 0) + 1);
-        return { data: rows.get(args.p_day) ?? 0, error: null };
-      },
-    });
-    return { rows, state, db: { rpc } as never };
+describe("a visitor's own company file, carried with every request and stored nowhere", () => {
+  const cfg = testConfig({ guest: { runsPerBrowserPerDay: 5, runsPerDay: 5 } });
+  const request = { cookie: null, address: 'office', secure: false, now: NOON };
+  /** The demo file as a visitor would load it, renamed so it is a different company. */
+  const ownFile = () => {
+    const file = JSON.parse(readFileSync(DEMO_PATH, 'utf8')) as { company: { name: string } };
+    file.company.name = 'Northwind Test Co';
+    return file;
   };
+  const OWN_START = { workspaceId: OWN_WORKSPACE_ID, jobId: 'refund-agent' };
+  const step = (ticket: string, runId: string, workspace?: unknown, workspaceId = OWN_WORKSPACE_ID) =>
+    ({ ticket, runId, input: recruiterInput(workspaceId), ...(workspace === undefined ? {} : { workspace }) });
 
-  it('asks the two functions for the day in question, and counts what they return', async () => {
-    const { db, rows, state } = fakeDb();
-    const meter = databaseGuestMeter(db);
-    expect(await meter.count(NOON)).toBe(0);
-    await meter.add(NOON);
-    await meter.add(NOON);
-    expect(await meter.count(NOON)).toBe(2);
-    expect(await meter.count(NOON + DAY)).toBe(0);
-    expect(rows.get('2026-11-29')).toBe(2);
-    expect(state.calls[0]).toBe('guest_runs_on:2026-11-29');
-    expect(state.calls[1]).toBe('guest_run_started:2026-11-29');
+  async function startOwn(server = makeServer(), file: unknown = ownFile()) {
+    const res = await guestStart(server, cfg, memoryGuestMeter(), { ...OWN_START, workspace: file, madeUp: true }, request);
+    if (!res.body.ok) throw new Error(`start refused: ${res.body.error.message}`);
+    return { server, file, output: res.body.output, res };
+  }
+
+  it('is checked the same way in the browser and on the server', () => {
+    const ok = checkWorkspaceFile(ownFile());
+    expect(ok.ok).toBe(true);
+    const bad = checkWorkspaceFile({ format: 'nope' });
+    expect(bad.ok).toBe(false);
+    const big = checkWorkspaceFile({ ...ownFile(), padding: 'x'.repeat(2_000_000) });
+    expect(big.ok).toBe(false);
   });
 
-  it('fails loudly when the database does not answer with a number, so the spare can take over', async () => {
-    const { db, state } = fakeDb();
-    state.down = true;
-    await expect(databaseGuestMeter(db).count(NOON)).rejects.toThrow(/guest_runs_on: connection refused/);
-    const odd = { rpc: () => ({ abortSignal: async () => ({ data: 'three', error: null }) }) } as never;
-    await expect(databaseGuestMeter(odd).count(NOON)).rejects.toThrow(/no number came back/);
+  it('starts a run with no sign-in, with tickets tied to that file and counted like any guest run', async () => {
+    const { file, output, res } = await startOwn();
+    expect(res.setCookie).toBeDefined();
+    const checked = checkWorkspaceFile(file);
+    if (!checked.ok) throw new Error(checked.errors.join(' '));
+    const hash = workspaceHash(checked.workspace);
+    expect(hash).not.toBe(workspaceHash(DEMO));
+    for (const lane of ['a', 'b', 'c'] as const) {
+      expect(decodeTicket(output.tickets[lane])).toMatchObject({ uid: GUEST_USER_ID, ws: OWN_WORKSPACE_ID, wsh: hash });
+    }
   });
 
-  it('sees runs counted by another server, which a count in memory alone would miss', async () => {
-    const { db } = fakeDb();
-    const here = withSpare(databaseGuestMeter(db), memoryGuestMeter());
-    const there = withSpare(databaseGuestMeter(db), memoryGuestMeter());
-    await here.add(NOON);
-    await there.add(NOON);
-    await there.add(NOON);
-    expect(await here.count(NOON)).toBe(3);
-    expect(await there.count(NOON)).toBe(3);
+  it('is refused without the made-up data confirmation, or when it holds a secret or is not a workspace file', async () => {
+    const server = makeServer();
+    const unconfirmed = await guestStart(server, cfg, memoryGuestMeter(), { ...OWN_START, workspace: ownFile() }, request);
+    expect(refusal(unconfirmed)).toEqual({ status: 400, code: 'INPUT_REJECTED', message: MADE_UP_MISSING, retryable: false });
+    expect(unconfirmed.setCookie).toBeUndefined();
+
+    const leaky = ownFile();
+    leaky.company.name = `Leaky sk-${'a'.repeat(40)}`;
+    expect(refusal(await guestStart(server, cfg, memoryGuestMeter(), { ...OWN_START, workspace: leaky, madeUp: true }, request))).toMatchObject({ status: 400, code: 'INPUT_REJECTED' });
+    expect(refusal(await guestStart(server, cfg, memoryGuestMeter(), { ...OWN_START, workspace: { hello: 'world' }, madeUp: true }, request))).toMatchObject({ status: 400, code: 'INPUT_REJECTED' });
+    // The confirmation alone is not a company.
+    expect(refusal(await guestStart(server, cfg, memoryGuestMeter(), { ...OWN_START, madeUp: true }, request))).toMatchObject({ status: 404, code: 'WORKSPACE_NOT_FOUND' });
   });
 
-  it('goes on counting in memory when the database is down, says so once, and leaves the database alone for a minute', async () => {
-    const { db, state } = fakeDb();
-    let clock = 1_000_000;
-    const trouble: string[] = [];
-    const meter = withSpare(databaseGuestMeter(db), memoryGuestMeter(), (what) => trouble.push(what), () => clock);
-    await meter.add(NOON);
-    expect(await meter.count(NOON)).toBe(1);
+  it('takes steps only while the same file comes along', async () => {
+    const { server, file, output } = await startOwn();
+    const ok = await guestStep(server, 'recruiter', step(output.tickets.a, output.runId, file));
+    expect(ok.status).toBe(200);
+    const ticket = ok.body.ticket;
 
-    state.down = true;
-    const before = state.calls.length;
-    await meter.add(NOON); // counted in memory; the database call fails
-    expect(state.calls.length).toBe(before + 1);
-    expect(await meter.count(NOON)).toBe(2);
-    await meter.add(NOON);
-    expect(await meter.count(NOON)).toBe(3);
-    // While it rests, the database is not asked at all: a database that is down costs a visitor nothing.
-    expect(state.calls.length).toBe(before + 1);
-    expect(trouble).toEqual(['add: guest_run_started: connection refused']);
+    // Without the file the workspace is not there.
+    expect(refusal(await guestStep(server, 'recruiter', step(ticket, output.runId)))).toMatchObject({ status: 404, code: 'WORKSPACE_NOT_FOUND' });
 
-    // A minute later it is asked again. It is back, and the larger of the two counts is used.
-    state.down = false;
-    clock += REST_AFTER_FAILURE_MS + 1;
-    expect(await meter.count(NOON)).toBe(3);
-    expect(state.calls.length).toBe(before + 2);
+    // A changed file has a different fingerprint than the one the ticket holds.
+    const changed = ownFile();
+    changed.company.name = 'Someone Else Ltd';
+    const swapped = refusal(await guestStep(server, 'recruiter', step(output.tickets.b, output.runId, changed)));
+    expect(swapped).toMatchObject({ status: 404, code: 'WORKSPACE_NOT_FOUND' });
+    expect(swapped.message).toMatch(/changed/);
   });
 
-  it('a deployment with no database counts in memory, and starting a run never needs the database', async () => {
-    const meter = guestMeterFor(testConfig());
-    expect(await meter.count(NOON)).toBe(0);
-    await meter.add(NOON);
-    expect(await meter.count(NOON)).toBe(1);
+  it('keeps demo tickets and own-company tickets apart', async () => {
+    const server = makeServer();
+    const demoRun = await openRun(server, GUEST_START, guestSession());
+    const asOwn = await guestStep(server, 'recruiter', step(demoRun.tickets.a, demoRun.runId, ownFile()));
+    expect(refusal(asOwn)).toMatchObject({ status: 401, code: 'TICKET_INVALID' });
+
+    const { output } = await startOwn(server);
+    const asDemo = await guestStep(server, 'recruiter', step(output.tickets.a, output.runId, undefined, DEMO_WORKSPACE_ID));
+    expect(refusal(asDemo)).toMatchObject({ status: 401, code: 'TICKET_INVALID' });
   });
 });
 

@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getConfig, type AppConfig } from '../config';
-import { guestMeterFor } from '../db/guest-counter';
-import type { GuestMeter } from '../guard/guest-pass';
+import { memoryGuestMeter, type GuestMeter } from '../guard/guest-pass';
 import { LiteLlmProvider } from '../llm/litellm';
 import { MockProvider, type ReplyRecording } from '../llm/mock';
 import type { LlmProvider } from '../llm/provider';
@@ -12,12 +11,11 @@ import { BadgeOfficeServer } from './server';
 const holder = globalThis as unknown as { __badgeOffice?: BadgeOfficeServer; __badgeOfficeGuests?: GuestMeter };
 
 /**
- * The count of live runs that visitors with no account started today. Kept in
- * the database when one is configured, so every instance sees the same number,
- * and in memory otherwise (see lib/db/guest-counter).
+ * The count of live runs started today, across all visitors. Held in memory:
+ * exact on one server, best effort across serverless instances.
  */
 export function getGuestMeter(): GuestMeter {
-  holder.__badgeOfficeGuests ??= guestMeterFor(getConfig());
+  holder.__badgeOfficeGuests ??= memoryGuestMeter();
   return holder.__badgeOfficeGuests;
 }
 

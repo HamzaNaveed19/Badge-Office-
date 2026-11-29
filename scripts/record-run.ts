@@ -66,6 +66,15 @@ async function main(): Promise<number> {
   }
   if (state.usage.degradedSteps > 0 && !flag('allow-fallbacks')) {
     console.error(`\nNot kept: ${state.usage.degradedSteps} step(s) fell back to code because the model's reply could not be used. A recording should show the model at work. Run it again, or add --allow-fallbacks to keep it anyway.`);
+    for (const e of state.ledger.filter((x) => x.degraded)) {
+      const why = (e.output?.full ?? '').replace(/^The model output could not be used:\n/, '').replace(/\n\nCode produced this step instead\.$/, '');
+      console.error(`  - ${e.actor.name}${e.station ? `, step ${e.station}` : ''}${e.round ? `, round ${e.round}` : ''}: ${why.replace(/\s+/g, ' ').slice(0, 300)}`);
+    }
+    // The whole ledger, with every model reply, so the cause can be read. tmp/ is not committed.
+    const rejected = `tmp/rejected-runs/${jobId}-${Date.now()}.json`;
+    mkdirSync(dirname(rejected), { recursive: true });
+    writeFileSync(rejected, JSON.stringify({ jobId, model: state.ledger.find((x) => x.model)?.model, ledger: state.ledger }, null, 1));
+    console.error(`  The run's ledger is in ${rejected}.`);
     return 1;
   }
 

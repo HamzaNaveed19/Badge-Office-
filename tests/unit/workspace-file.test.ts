@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hasRecords, storedWorkspace } from '@/lib/agents/session';
-import { WORKSPACE_FORMAT, WORKSPACE_LIMITS, WorkspaceFileSchema, parseWorkspaceFile, workspaceFromStored, workspaceHash, workspaceStats, workspaceToFile, type WorkspaceFile } from '@/lib/workspace/schema';
+import { WORKSPACE_FORMAT, WORKSPACE_LIMITS, WorkspaceFileSchema, parseWorkspaceFile, workspaceHash, workspaceStats, workspaceToFile, type WorkspaceFile } from '@/lib/workspace/schema';
 import { tinyFile, tinyWorkspace } from '../fixtures/tiny-workspace';
 import { DEMO, DEMO_PATH, demoCopy } from '../helpers';
 
@@ -220,7 +220,6 @@ describe('workspace hash and the file form', () => {
       if (!again.ok) return;
       expect(again.workspace).toEqual(ws);
       expect(workspaceHash(again.workspace)).toBe(workspaceHash(ws));
-      expect(workspaceFromStored(wire(file))).toEqual(ws);
     }
   });
 
@@ -252,11 +251,5 @@ describe('workspace hash and the file form', () => {
     const ws = tinyWorkspace();
     expect(storedWorkspace('w1', 'Clinic', ws)).toEqual({ id: 'w1', name: 'Clinic', hash: workspaceHash(ws), workspace: ws, confirmed: true });
     expect(storedWorkspace('w1', 'Clinic', ws, false).confirmed).toBe(false);
-  });
-
-  it('what the database stored is rebuilt only if it still passes the checks', () => {
-    expect(workspaceFromStored(wire(tinyFile()))).toEqual(tinyWorkspace());
-    expect(workspaceFromStored({ format: WORKSPACE_FORMAT })).toBeUndefined();
-    expect(workspaceFromStored(null)).toBeUndefined();
   });
 });

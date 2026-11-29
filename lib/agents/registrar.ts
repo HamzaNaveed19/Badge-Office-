@@ -45,7 +45,7 @@ export async function runRegistrar(grants: readonly Grant[], jobSpec: JobSpec, c
   const directory = catalog.directory.map((d) => `${d.role}: ${d.name}`).join('\n');
   const usage = systems.map((s) => `${s}: ${grants.filter((g) => g.op.startsWith(`${s}.`)).length} grants`).join(', ');
   const run = await runAgent(
-    { id: 'registrar', version: REGISTRAR_VERSION, system: REGISTRAR_SYSTEM, maxTokens: 500, schema: RegistrarSchema, prepare: dropNulls },
+    { id: 'registrar', version: REGISTRAR_VERSION, system: REGISTRAR_SYSTEM, maxTokens: 1000, schema: RegistrarSchema, prepare: dropNulls },
     `${asData('lookups', lookups.map((l) => `${l.tool}(${l.arg}) -> ${l.result}`).join('\n'))}\n${asData('directory', directory)}\nAgent: ${jobSpec.agentName}. ${jobSpec.purpose}\nGrants per system: ${usage}`,
     ctx,
     {

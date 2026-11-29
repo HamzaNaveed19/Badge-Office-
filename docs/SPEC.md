@@ -190,13 +190,17 @@ Ready-made jobs carry the outcome a careful employee would reach for each test c
 
 ## 7. Who can do what
 
-| | With no account | With an account |
-| --- | --- | --- |
-| Run the demo company, live | Yes, within daily limits | Yes |
-| Watch a recorded run | Yes | Yes |
-| Type a job of their own | Yes, on the demo company | Yes, on any of their workspaces |
-| Upload a file describing their own company | No | Yes, after confirming it holds only made-up or public data |
-| Keep runs and a registry of badges | The last run, in their browser | Yes, in the database, visible only to them |
+There is no sign-in. Every visitor can do the same things.
+
+| | A visitor |
+| --- | --- |
+| Run the demo company, live | Yes, within daily limits |
+| Watch a recorded run | Yes |
+| Type a job of their own | Yes, on the demo company or their own file |
+| Run a company of their own | Yes: load a workspace file on `/try`, confirming it holds only made-up or public data. Same daily limits; no recording to fall back on |
+| Keep runs | The last run, in their browser |
+
+A visitor's own file stays in the browser tab (sessionStorage) and travels in a `workspace` field with the start request and every agent step. The server checks it each time (size, format, secrets, personal-data warnings) and keeps nothing; the run's tickets carry the file's fingerprint, so a step with a different file is refused.
 
 A recording is a real earlier run replayed through the same screens. Every recorded screen says so, with the date and the model. The run stops at sign-off for the person watching, whose name goes on the badge. When a live run on the demo company cannot start or fails part way, the recording of the same job takes over from that step and says why.
 
@@ -204,12 +208,12 @@ A recording is a real earlier run replayed through the same screens. Every recor
 
 | Limit | Default |
 | --- | --- |
-| Model calls per run | 30 |
+| Model calls per run | 60 (a run usually needs 20 to 30) |
+| Time one model call may take | 90 seconds |
 | Rounds of testing | 3 |
 | Time to decide a held action | 60 seconds, then it is denied |
-| Runs per account per day | 5 |
-| Live runs with no account, per browser per day | 3 |
-| Live runs with no account, all visitors per day | 25 |
+| Live runs per browser per day | 5 |
+| Live runs, all visitors per day | 25 |
 | Runs per network address per hour | 20 |
 | Job description | 20 to 600 characters |
 | Workspace file | 1.5 MB, 6,000 records |
@@ -219,6 +223,6 @@ A recording is a real earlier run replayed through the same screens. Every recor
 ## 9. Data
 
 - Every company, person and record that ships with the app is invented.
-- The app is public, and during a run the records an agent reads are sent to the AI model provider. So a file is stored only with a confirmation that it holds only made-up or public data, is refused if it appears to hold a credential, and is flagged if it looks like it holds real personal details.
-- Nothing about a visitor with no account is stored on the server, except a count of how many such runs started that day.
+- The app is public, and during a run the records an agent reads are sent to the AI model provider. So a job description or workspace file is refused if it appears to hold a credential, and flagged if it looks like it holds real personal details.
+- Nothing about a visitor is stored on the server, except a count of how many runs started that day.
 - The typed signature records who accepted the remaining risk. It is not a legal electronic signature.

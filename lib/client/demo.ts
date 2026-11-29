@@ -1,7 +1,6 @@
 import { DEMO_WORKSPACE_ID } from '../agents/protocol';
 import { countRecords } from '../sandbox/records';
-import type { WorkspaceSummary } from '../db/types';
-import { parseWorkspaceFile, workspaceStats, type Workspace } from '../workspace/schema';
+import { parseWorkspaceFile, workspaceStats, type Workspace, type WorkspaceStats } from '../workspace/schema';
 
 /**
  * The demo company in the browser. It is the same public file anyone can
@@ -10,6 +9,26 @@ import { parseWorkspaceFile, workspaceStats, type Workspace } from '../workspace
 
 export const DEMO_FILE_URL = '/demo/badge-office-demo-workspace.json';
 export const DEMO_FILE_NAME = 'badge-office-demo-workspace.json';
+
+export interface JobSummary {
+  id: string;
+  name: string;
+  /** One line on what the agent does. */
+  summary?: string;
+  /** One line on what could go wrong. */
+  risk?: string;
+}
+
+/** What the job picker needs to know about a workspace. */
+export interface WorkspaceSummary {
+  id: string;
+  companyName: string;
+  stats: WorkspaceStats;
+  jobs: JobSummary[];
+  /** Every tool's risk labels have been confirmed by a person. */
+  confirmed: boolean;
+  hasRecords: boolean;
+}
 
 let loading: Promise<Workspace> | undefined;
 
@@ -35,16 +54,17 @@ export function loadDemoWorkspace(): Promise<Workspace> {
 
 /** The demo company in the shape the job picker expects. */
 export function demoSummary(ws: Workspace): WorkspaceSummary {
+  return workspaceSummary(ws, DEMO_WORKSPACE_ID);
+}
+
+/** Any workspace in the shape the job picker expects. */
+export function workspaceSummary(ws: Workspace, id: string): WorkspaceSummary {
   return {
-    id: DEMO_WORKSPACE_ID,
-    name: ws.catalog.company.name,
+    id,
     companyName: ws.catalog.company.name,
-    source: 'upload',
     stats: workspaceStats(ws),
     jobs: ws.jobs.map((j) => ({ id: j.id, name: j.name, ...(j.summary ? { summary: j.summary } : {}), ...(j.risk ? { risk: j.risk } : {}) })),
     confirmed: true,
     hasRecords: countRecords(ws.records) > 0 || ws.jobs.some((j) => countRecords(j.records) > 0),
-    createdAt: '',
-    updatedAt: '',
   };
 }

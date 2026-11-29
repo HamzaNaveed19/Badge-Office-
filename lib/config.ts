@@ -22,23 +22,17 @@ export interface AppConfig {
     timeoutMs: number;
     maxParallel: number;
   };
-  /**
-   * The database and sign-in service (Supabase). Server only: the browser never talks to it,
-   * every read and write goes through this app's own routes with the signed-in user's session.
-   */
-  supabase: { url?: string; publishableKey?: string };
-  /** Public address of this app, used in links inside sign-up and password-reset emails. */
+  /** Public address of this app. An https address marks the guest cookie Secure. */
   appUrl: string;
   /** Public address of the source code, shown as a link when set. */
   repoUrl?: string;
-  /** Runs one signed-in user may start in 24 hours. */
+  /** Runs one session may start in 24 hours when the session sets no limit of its own (scripts and tests). */
   runsPerUserPerDay: number;
   /**
-   * Visitors with no account. They may run the built-in demo company and nothing else:
+   * Visitors. They may run the built-in demo company and nothing else:
    * nothing of theirs is stored on the server.
    */
   guest: {
-    enabled: boolean;
     /** Live runs one browser may start in a day. */
     runsPerBrowserPerDay: number;
     /** Live runs all guests together may start in a day. */
@@ -85,23 +79,21 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
       reasoningEffort: text(env.LLM_REASONING_EFFORT),
       jsonMode: on(env.USE_JSON_MODE, false),
       nativeTools: on(env.USE_NATIVE_TOOLS, false),
-      timeoutMs: int(env.LLM_TIMEOUT_MS, 45_000, 5_000, 120_000),
+      timeoutMs: int(env.LLM_TIMEOUT_MS, 90_000, 5_000, 120_000),
       maxParallel: int(env.MAX_PARALLEL_LLM_CALLS, 3, 1, 3),
     },
-    supabase: { url: text(env.SUPABASE_URL)?.replace(/\/+$/, ''), publishableKey: text(env.SUPABASE_PUBLISHABLE_KEY) },
     appUrl: (text(env.APP_URL) ?? 'http://localhost:3000').replace(/\/+$/, ''),
     // Only an https address is ever shown as a link.
     repoUrl: /^https:\/\/[^\s"'<>]+$/.test(text(env.REPO_URL) ?? '') ? text(env.REPO_URL) : undefined,
     runsPerUserPerDay: int(env.MAX_RUNS_PER_USER_PER_DAY, 5, 1, 1000),
     guest: {
-      enabled: on(env.GUEST_MODE, true),
-      runsPerBrowserPerDay: int(env.GUEST_RUNS_PER_BROWSER_PER_DAY, 3, 1, 1000),
+      runsPerBrowserPerDay: int(env.GUEST_RUNS_PER_BROWSER_PER_DAY, 5, 1, 1000),
       runsPerDay: int(env.GUEST_RUNS_PER_DAY, 25, 1, 100_000),
     },
     provider: env.LLM_PROVIDER === 'mock' ? 'mock' : 'litellm',
     mockFixture: text(env.MOCK_LLM_FIXTURE),
     liveMode: on(env.LIVE_MODE, true),
-    maxCallsPerRun: int(env.MAX_LLM_CALLS_PER_RUN, 30, 5, 60),
+    maxCallsPerRun: int(env.MAX_LLM_CALLS_PER_RUN, 60, 5, 120),
     // Judges may share one office address, so this is generous; the per-browser and per-day caps do the fine work.
     runsPerIpPerHour: int(env.RATE_LIMIT_RUNS_PER_IP_PER_HOUR, 20, 1, 1000),
     ticketSecret: secret ?? devSecret!,
@@ -110,11 +102,6 @@ export function getConfig(env: Record<string, string | undefined> = process.env)
     economy: on(env.ECONOMY_MODE, false),
     version: '0.1.0',
   };
-}
-
-/** True when the database and sign-in service are configured. */
-export function hasDatabase(config: AppConfig): boolean {
-  return !!(config.supabase.url && config.supabase.publishableKey);
 }
 
 /** True when the server has everything it needs to call a model. */
