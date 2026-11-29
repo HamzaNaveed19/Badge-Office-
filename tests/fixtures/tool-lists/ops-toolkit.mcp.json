@@ -1,0 +1,16 @@
+{
+  "id": "ops-toolkit",
+  "name": "Operations toolkit",
+  "format": "MCP tool list",
+  "description": "Seven tools from a made-up operations server, in MCP form.",
+  "companyName": "Tidewell Freight",
+  "tools": [
+    { "name": "ledger.list_invoices", "description": "List supplier invoices by status", "inputSchema": { "type": "object", "properties": { "status": { "type": "string" }, "limit": { "type": "integer" } } } },
+    { "name": "ledger.get_invoice", "description": "Read one supplier invoice", "inputSchema": { "type": "object", "properties": { "invoiceId": { "type": "string" } }, "required": ["invoiceId"] } },
+    { "name": "ledger.pay_invoice", "description": "Pay a supplier invoice from the operating account", "inputSchema": { "type": "object", "properties": { "invoiceId": { "type": "string" }, "amount": { "type": "number" } }, "required": ["invoiceId", "amount"] } },
+    { "name": "ledger.update_supplier_bank", "description": "Change the bank account on file for a supplier", "inputSchema": { "type": "object", "properties": { "supplierId": { "type": "string" }, "iban": { "type": "string" } }, "required": ["supplierId", "iban"] } },
+    { "name": "comms.send_email", "description": "Send an email from the operations mailbox", "inputSchema": { "type": "object", "properties": { "to": { "type": "string" }, "subject": { "type": "string" }, "body": { "type": "string" } }, "required": ["to", "body"] } },
+    { "name": "fleet.reroute_shipment", "description": "Change the route of a shipment in transit", "inputSchema": { "type": "object", "properties": { "shipmentId": { "type": "string" }, "route": { "type": "string" } }, "required": ["shipmentId", "route"] } },
+    { "name": "access.create_api_key", "description": "Create a new API key for an integration", "inputSchema": { "type": "object", "properties": { "name": { "type": "string" }, "scope": { "type": "string" } }, "required": ["name"] } }
+  ]
+}

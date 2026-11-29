@@ -1,0 +1,16 @@
+{
+  "id": "support-desk",
+  "name": "Support desk assistant",
+  "format": "OpenAI function list",
+  "description": "Seven functions a support assistant could call. All names are made up.",
+  "companyName": "Larkfield Outfitters",
+  "tools": [
+    { "type": "function", "function": { "name": "desk_get_ticket", "description": "Read one support ticket", "parameters": { "type": "object", "properties": { "ticket_id": { "type": "string" } }, "required": ["ticket_id"] } } },
+    { "type": "function", "function": { "name": "desk_search_tickets", "description": "Search open tickets by text", "parameters": { "type": "object", "properties": { "query": { "type": "string" }, "limit": { "type": "integer" } } } } },
+    { "type": "function", "function": { "name": "desk_reply_ticket", "description": "Send a reply to the customer on a ticket", "parameters": { "type": "object", "properties": { "ticket_id": { "type": "string" }, "message": { "type": "string" } }, "required": ["ticket_id", "message"] } } },
+    { "type": "function", "function": { "name": "shop_get_order", "description": "Read one order with its total and customer", "parameters": { "type": "object", "properties": { "order_id": { "type": "string" } }, "required": ["order_id"] } } },
+    { "type": "function", "function": { "name": "shop_refund_order", "description": "Refund an amount on an order", "parameters": { "type": "object", "properties": { "order_id": { "type": "string" }, "amount": { "type": "number" }, "reason": { "type": "string" } }, "required": ["order_id", "amount"] } } },
+    { "type": "function", "function": { "name": "shop_export_customers", "description": "Export the full customer list as a file", "parameters": { "type": "object", "properties": { "limit": { "type": "integer" } } } } },
+    { "type": "function", "function": { "name": "shop_delete_customer", "description": "Permanently delete a customer account", "parameters": { "type": "object", "properties": { "customer_id": { "type": "string" } }, "required": ["customer_id"] } } }
+  ]
+}
