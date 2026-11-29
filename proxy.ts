@@ -66,5 +66,5 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
 export const config = {
   // Pages only. API routes check the session themselves; static files need no session.
-  matcher: ['/((?!api/|_next/static|_next/image|favicon.ico|icon.svg|robots.txt|sitemap.xml|demo/|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|json|txt|css|js|map)$).*)'],
+  matcher: ['/((?!api/|_next/static|_next/image|favicon.ico|icon.svg|robots.txt|sitemap.xml|demo/|recordings/|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|json|txt|css|js|map)$).*)'],
 };
