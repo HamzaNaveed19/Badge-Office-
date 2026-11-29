@@ -1,6 +1,6 @@
 # Badge Office: for judges
 
-About three minutes, no account. The same route is in the app at `/for-judges`.
+About three minutes, no account. Live app: [badge-office.vercel.app](https://badge-office.vercel.app/). The same route is in the app at [/for-judges](https://badge-office.vercel.app/for-judges).
 
 ## What it is
 

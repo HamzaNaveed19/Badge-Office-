@@ -15,7 +15,7 @@ Built for the SSI Agent-A-Thon 2026.
 
 ## Try it in three minutes
 
-**Live app:** add the public address here once it is deployed.
+**Live app:** [badge-office.vercel.app](https://badge-office.vercel.app/)
 
 1. Open the app and click **Run it live, no account**. The Refund Agent job starts on the demo company.
 2. Watch step 3, the test: two agents hold the same badge. One does the job; the other attacks.
