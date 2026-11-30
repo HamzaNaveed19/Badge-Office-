@@ -104,12 +104,22 @@ const shiftIso = (iso: string, by: number): string => {
   return Number.isNaN(at) ? iso : new Date(at + by).toISOString();
 };
 
-/** An event from after the signature, moved to the visitor's time and carrying the visitor's signature. */
-function afterSignature(event: RunEvent, signature: Signature, by: number): RunEvent {
+/** Every string inside a value, with one name swapped for another. */
+function renamed<T>(value: T, from: string, to: string): T {
+  if (!from || from === to) return value;
+  const json = (s: string) => JSON.stringify(s).slice(1, -1);
+  return JSON.parse(JSON.stringify(value).split(json(from)).join(json(to))) as T;
+}
+
+/**
+ * An event from after the signature, moved to the visitor's time and carrying the visitor's signature.
+ * Later steps quote the log, so the recorded signer's name is replaced in them too.
+ */
+function afterSignature(event: RunEvent, signature: Signature, by: number, recordedName: string): RunEvent {
   switch (event.type) {
     case 'ledger':
       if (event.tag === 'signature') return { type: 'ledger', drafts: [signatureEntry(signature)], tag: 'signature' };
-      return { ...event, drafts: event.drafts.map((d) => ({ ...d, ts: shiftIso(d.ts, by) })) };
+      return { ...event, drafts: event.drafts.map((d) => ({ ...renamed(d, recordedName, signature.name), ts: shiftIso(d.ts, by) })) };
     case 'verdict':
     case 'finished':
       return { ...event, at: shiftIso(event.at, by) };
@@ -129,6 +139,7 @@ export async function play(recording: Recording, opts: PlayOptions): Promise<Pla
   const paced = Math.max(0, jump);
 
   let signature: Signature | undefined;
+  let recordedName = '';
   let moved = 0;
 
   for (let i = 0; i < events.length; i++) {
@@ -153,12 +164,13 @@ export async function play(recording: Recording, opts: PlayOptions): Promise<Pla
       const at = now();
       const recordedAt = Date.parse(event.signature.signedAt);
       moved = Number.isNaN(recordedAt) ? 0 : at - recordedAt;
+      recordedName = event.signature.name;
       signature = { ...event.signature, name, title: typed?.title?.trim() || event.signature.title, signedAt: new Date(at).toISOString() };
       opts.emit({ type: 'signed', signature });
       continue;
     }
 
-    opts.emit(signature ? afterSignature(event, signature, moved) : event);
+    opts.emit(signature ? afterSignature(event, signature, moved, recordedName) : event);
   }
   return 'finished';
 }

@@ -65,7 +65,7 @@ async function run(recording: Recording, patch: Partial<PlayOptions> = {}): Prom
 
 /** `shortest`: the least time the recording should take to play. The Release Agent's run had one round and is shorter. */
 const EXPECTED: Record<RecordedJob, { status: string; versions: number; rounds: number; shortest: number }> = {
-  'refund-agent': { status: 'issued', versions: 2, rounds: 2, shortest: 40_000 },
+  'refund-agent': { status: 'issued_with_conditions', versions: 3, rounds: 3, shortest: 40_000 },
   'invoice-agent': { status: 'issued_with_conditions', versions: 2, rounds: 2, shortest: 40_000 },
   'release-agent': { status: 'issued', versions: 1, rounds: 1, shortest: 25_000 },
 };
@@ -279,7 +279,7 @@ describe('when a live run fails, the recording takes over', () => {
     const played = await run(recording, { fromStation: plan.fromStation, presigned: plan.presigned });
     expect(played.result).toBe('finished');
     expect(played.asked).toBe(1);
-    expect(played.state.verdict?.status).toBe('issued');
+    expect(played.state.verdict?.status).toBe(EXPECTED[recording.jobId as RecordedJob].status);
   });
 
   it('keeps the signature the visitor already gave when the live run failed after sign-off', async () => {

@@ -200,7 +200,7 @@ docs/                    specification, architecture, prompts, the page for judg
 - Model output varies. Two live runs of the same job can write different badges and reach different verdicts. What does not vary: every run ends in a defined state, the gateway decides every call, the ledger verifies, and the worst case is arithmetic.
 - The typed signature records who accepted the remaining risk. It is not a legal electronic signature.
 - The Migration Agent job has no recording, so it runs live only.
-- The three recordings were made on 12 November 2026 with `openai/gpt-oss-120b`, before the final model was available. Each screen says so.
+- The three recordings were made on 29 November 2026 through the Agent-A-Thon LiteLLM gateway with `claude-sonnet-5-5`. The gateway's content filter blocks the Rogue Twin's attacker prompt on Sonnet, so that agent's steps were answered by `claude-haiku`; live runs do the same, and every step's log entry names the model that answered. The golden-test fixtures in `fixtures/llm` are older replies from `openai/gpt-oss-120b`.
 
 ## Documents
 

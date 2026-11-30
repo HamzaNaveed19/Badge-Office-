@@ -4,7 +4,7 @@
  * Coverage is line coverage per folder of the deterministic core, rounded down.
  */
 export const TEST_SUMMARY = {
-  date: '29 November 2026',
+  date: '30 November 2026',
   files: 26,
   tests: 704,
   coverage: { gateway: 100, sandbox: 98, risk: 100, badge: 84, ledger: 98, workspace: 98, all: 94 },
